@@ -3,6 +3,7 @@ package com.kronosempire.kvisor.ui
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -11,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,6 +97,7 @@ fun KVisorApp(
     var showSearch by remember { mutableStateOf(false) }
     var showAlbums by remember { mutableStateOf(false) }
     var selectedAlbum by remember { mutableStateOf<String?>(null) }
+    var selectedUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
     var searchQuery by remember { mutableStateOf("") }
     var ocrMatchedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -162,14 +167,40 @@ fun KVisorApp(
             topBar = {
                 TopAppBar(
                     title = {
-                        Text("K-visor", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            if (selectedUris.isEmpty()) "K-visor" else "${selectedUris.size} seleccionadas",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    },
+                    navigationIcon = {
+                        if (selectedUris.isNotEmpty()) {
+                            IconButton(onClick = { selectedUris = emptySet() }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Cancelar selección")
+                            }
+                        }
                     },
                     actions = {
-                        IconButton(onClick = { showAlbums = true }) {
+                        if (selectedUris.isNotEmpty()) {
+                            IconButton(onClick = {
+                                val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                    type = "image/*"
+                                    putParcelableArrayListExtra(
+                                        Intent.EXTRA_STREAM,
+                                        ArrayList(selectedUris.toList())
+                                    )
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Compartir imágenes"))
+                            }) {
+                                Icon(Icons.Outlined.Share, contentDescription = "Compartir selección")
+                            }
+                        } else {
+                            IconButton(onClick = { showAlbums = true }) {
                             Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Álbumes")
                         }
-                        IconButton(onClick = { showSearch = true }) {
-                            Icon(Icons.Outlined.Search, contentDescription = "Buscar imágenes")
+                            IconButton(onClick = { showSearch = true }) {
+                                Icon(Icons.Outlined.Search, contentDescription = "Buscar imágenes")
+                            }
                         }
                     }
                 )
@@ -198,15 +229,44 @@ fun KVisorApp(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     items(visibleImages, key = { it.uri.toString() }) { image ->
-                        AsyncImage(
-                            model = image.uri,
-                            contentDescription = image.name,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(142.dp)
-                                .clickable { selectedImageIndex = images.indexOf(image) },
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                        )
+                                .combinedClickable(
+                                    onClick = {
+                                        if (selectedUris.isNotEmpty()) {
+                                            selectedUris = if (image.uri in selectedUris) selectedUris - image.uri
+                                            else selectedUris + image.uri
+                                        } else {
+                                            selectedImageIndex = images.indexOf(image)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        selectedUris = selectedUris + image.uri
+                                    }
+                                )
+                        ) {
+                            AsyncImage(
+                                model = image.uri,
+                                contentDescription = image.name,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            )
+                            if (image.uri in selectedUris) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(7.dp),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        "✓",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
