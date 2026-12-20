@@ -35,10 +35,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,6 +73,15 @@ internal fun ImageEditorDialog(
     var loading by remember(source) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val currentOriginal = rememberUpdatedState(original)
+    val currentPreview = rememberUpdatedState(preview)
+
+    DisposableEffect(source) {
+        onDispose {
+            currentPreview.value?.takeIf { !it.isRecycled }?.recycle()
+            currentOriginal.value?.takeIf { !it.isRecycled }?.recycle()
+        }
+    }
 
     fun persistEditedOriginal() {
         val bitmap = original ?: return
@@ -136,8 +147,13 @@ internal fun ImageEditorDialog(
 
     LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText) {
         val bitmap = original ?: return@LaunchedEffect
-        preview = withContext(Dispatchers.Default) {
+        val nextPreview = withContext(Dispatchers.Default) {
             renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
+        }
+        val previousPreview = preview
+        preview = nextPreview
+        if (previousPreview != null && previousPreview !== nextPreview && !previousPreview.isRecycled) {
+            previousPreview.recycle()
         }
     }
 
