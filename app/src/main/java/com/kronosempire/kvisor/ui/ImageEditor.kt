@@ -281,6 +281,15 @@ private fun saveEditedOverOriginal(
             stream.flush()
         }
         return sourceUri
+    } catch (failure: Throwable) {
+        // A provider may fail after truncating the destination. Restore the
+        // protected bytes immediately and retain the backup for manual recovery.
+        runCatching {
+            OriginalImageBackupStore(context).restoreBytesKeepingBackup(sourceUri)
+        }.onFailure { rollbackFailure ->
+            failure.addSuppressed(rollbackFailure)
+        }
+        throw failure
     } finally {
         if (!edited.isRecycled) edited.recycle()
     }
