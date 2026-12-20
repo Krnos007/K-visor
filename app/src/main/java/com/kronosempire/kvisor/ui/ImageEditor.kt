@@ -388,7 +388,7 @@ private fun renderEditedBitmap(
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = stroke.color
+            this.color = stroke.color
             style = if (points.size == 1) Paint.Style.FILL else Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
