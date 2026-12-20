@@ -50,6 +50,8 @@ import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -114,6 +116,20 @@ private data class GalleryImage(
 
 private enum class GalleryLayout { GRID, PINTEREST }
 
+private enum class GallerySort(val label: String) {
+    NEWEST("Más recientes"),
+    OLDEST("Más antiguas"),
+    NAME_ASC("Nombre A–Z"),
+    NAME_DESC("Nombre Z–A"),
+    LARGEST("Mayor tamaño"),
+    SMALLEST("Menor tamaño"),
+    RESOLUTION_HIGH("Mayor resolución"),
+    RESOLUTION_LOW("Menor resolución")
+}
+
+private fun GalleryImage.sortTimestamp(): Long =
+    dateTaken.takeIf { it > 0L } ?: dateAdded * 1000L
+
 private enum class SmartCollection(val title: String) {
     ALL("Todas las imágenes"),
     FAVORITES("Favoritos"),
@@ -154,6 +170,15 @@ fun KVisorApp(
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var selectedSmartCollection by remember { mutableStateOf(SmartCollection.ALL) }
     var galleryLayout by remember { mutableStateOf(GalleryLayout.GRID) }
+    val sortPrefs = remember { context.getSharedPreferences("kvisor_sort", Context.MODE_PRIVATE) }
+    var sortOption by remember {
+        mutableStateOf(
+            runCatching {
+                GallerySort.valueOf(sortPrefs.getString("option", GallerySort.NEWEST.name) ?: GallerySort.NEWEST.name)
+            }.getOrDefault(GallerySort.NEWEST)
+        )
+    }
+    var showSortMenu by remember { mutableStateOf(false) }
     val boardPrefs = remember { context.getSharedPreferences("kvisor_board", Context.MODE_PRIVATE) }
     var boardUris by remember { mutableStateOf(boardPrefs.getStringSet("saved", emptySet()).orEmpty().toSet()) }
     var duplicateGroups by remember { mutableStateOf<List<Set<String>>>(emptyList()) }
@@ -349,6 +374,21 @@ fun KVisorApp(
         }
     }
 
+    val sortedVisibleImages = remember(visibleImages, sortOption) {
+        visibleImages.sortedWith { first, second ->
+            when (sortOption) {
+                GallerySort.NEWEST -> second.sortTimestamp().compareTo(first.sortTimestamp())
+                GallerySort.OLDEST -> first.sortTimestamp().compareTo(second.sortTimestamp())
+                GallerySort.NAME_ASC -> first.name.compareTo(second.name, ignoreCase = true)
+                GallerySort.NAME_DESC -> second.name.compareTo(first.name, ignoreCase = true)
+                GallerySort.LARGEST -> second.size.compareTo(first.size)
+                GallerySort.SMALLEST -> first.size.compareTo(second.size)
+                GallerySort.RESOLUTION_HIGH -> (second.width.toLong() * second.height).compareTo(first.width.toLong() * first.height)
+                GallerySort.RESOLUTION_LOW -> (first.width.toLong() * first.height).compareTo(second.width.toLong() * second.height)
+            }
+        }
+    }
+
     MaterialTheme {
         Scaffold(
             topBar = {
@@ -396,9 +436,27 @@ fun KVisorApp(
                             }) {
                                 Icon(Icons.Outlined.ViewQuilt, contentDescription = if (galleryLayout == GalleryLayout.GRID) "Abrir tablero visual" else "Volver a galería")
                             }
+                            Box {
+                                TextButton(onClick = { showSortMenu = true }) { Text("Ordenar") }
+                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    GallerySort.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option.label) },
+                                            onClick = {
+                                                sortOption = option
+                                                sortPrefs.edit().putString("option", option.name).apply()
+                                                showSortMenu = false
+                                            },
+                                            leadingIcon = if (sortOption == option) {
+                                                { Text("✓", color = MaterialTheme.colorScheme.primary) }
+                                            } else null
+                                        )
+                                    }
+                                }
+                            }
                             IconButton(onClick = { showAlbums = true }) {
-                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Álbumes")
-                        }
+                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Álbumes")
+                            }
                             IconButton(onClick = { showSearch = true }) {
                                 Icon(Icons.Outlined.Search, contentDescription = "Buscar imágenes")
                             }
@@ -438,7 +496,7 @@ fun KVisorApp(
                                     style = MaterialTheme.typography.titleSmall
                                 )
                             }
-                            staggeredItems(visibleImages, key = { it.uri.toString() }) { image ->
+                            staggeredItems(sortedVisibleImages, key = { it.uri.toString() }) { image ->
                                 GalleryTile(
                                     image = image,
                                     selected = image.uri in selectedUris,
@@ -503,7 +561,7 @@ fun KVisorApp(
                                                 )
                                             }
                                         }
-                                        items(dayImages, key = { it.uri.toString() }) { image ->
+                                        items(dayImages.sortedWith { first, second ->\n                                            when (sortOption) {\n                                                GallerySort.NEWEST -> second.sortTimestamp().compareTo(first.sortTimestamp())\n                                                GallerySort.OLDEST -> first.sortTimestamp().compareTo(second.sortTimestamp())\n                                                GallerySort.NAME_ASC -> first.name.compareTo(second.name, ignoreCase = true)\n                                                GallerySort.NAME_DESC -> second.name.compareTo(first.name, ignoreCase = true)\n                                                GallerySort.LARGEST -> second.size.compareTo(first.size)\n                                                GallerySort.SMALLEST -> first.size.compareTo(second.size)\n                                                GallerySort.RESOLUTION_HIGH -> (second.width.toLong() * second.height).compareTo(first.width.toLong() * first.height)\n                                                GallerySort.RESOLUTION_LOW -> (first.width.toLong() * first.height).compareTo(second.width.toLong() * second.height)\n                                            }\n                                        }, key = { it.uri.toString() }) { image ->
                                             GalleryTile(
                                                 image = image,
                                                 selected = image.uri in selectedUris,
