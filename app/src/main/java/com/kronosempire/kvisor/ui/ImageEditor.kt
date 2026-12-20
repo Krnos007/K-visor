@@ -70,6 +70,8 @@ internal fun ImageEditorDialog(
     var contrast by remember(source) { mutableStateOf(1f) }
     var saturation by remember(source) { mutableStateOf(1f) }
     var overlayText by remember(source) { mutableStateOf("") }
+    var previousOverlayText by remember(source) { mutableStateOf<String?>(null) }
+    var redoOverlayText by remember(source) { mutableStateOf<String?>(null) }
     var overlayScale by remember(source) { mutableStateOf(0.075f) }
     var overlayX by remember(source) { mutableStateOf(0.5f) }
     var overlayY by remember(source) { mutableStateOf(0.5f) }
@@ -196,7 +198,11 @@ internal fun ImageEditorDialog(
                 EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving)
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
                 Text("Texto sobre la imagen", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
+                OutlinedTextField(value = overlayText, onValueChange = { previousOverlayText = overlayText; overlayText = it.take(160); redoOverlayText = null }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { previousOverlayText?.let { redoOverlayText = overlayText; overlayText = it; previousOverlayText = null } }, enabled = !loading && !saving && previousOverlayText != null) { Text("Deshacer texto") }
+                    TextButton(onClick = { redoOverlayText?.let { previousOverlayText = overlayText; overlayText = it; redoOverlayText = null } }, enabled = !loading && !saving && redoOverlayText != null) { Text("Rehacer texto") }
+                }
                 EditorSlider("Tamaño del texto", overlayScale, 0.025f..0.16f, { overlayScale = it }, !loading && !saving)
                 EditorSlider("Posición horizontal", overlayX, 0.05f..0.95f, { overlayX = it }, !loading && !saving)
                 EditorSlider("Posición vertical", overlayY, 0.05f..0.95f, { overlayY = it }, !loading && !saving)
