@@ -164,6 +164,7 @@ internal fun ImageEditorDialog(
     var overlayColor by remember(source) { mutableStateOf(android.graphics.Color.WHITE) }
     var drawingMode by remember(source) { mutableStateOf(false) }
     var eraserMode by remember(source) { mutableStateOf(false) }
+    var showOriginalPreview by remember(source) { mutableStateOf(false) }
     var activeEraserPoints by remember(source) { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var brushColor by remember(source) { mutableStateOf(android.graphics.Color.RED) }
     var brushWidth by remember(source) { mutableStateOf(0.012f) }
@@ -268,10 +269,11 @@ internal fun ImageEditorDialog(
                 when {
                     loading || saving -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                     preview != null -> Box(Modifier.fillMaxWidth().height(220.dp)) {
-                        Image(bitmap = preview!!.asImageBitmap(), contentDescription = "Vista previa de la edición", modifier = Modifier.fillMaxWidth().height(220.dp))
+                        val displayedBitmap = if (showOriginalPreview) original ?: preview!! else preview!!
+                        Image(bitmap = displayedBitmap.asImageBitmap(), contentDescription = if (showOriginalPreview) "Imagen original" else "Vista previa de la edición", modifier = Modifier.fillMaxWidth().height(220.dp))
                         Canvas(
                             modifier = Modifier.fillMaxWidth().height(220.dp).then(
-                                if (drawingMode && !loading && !saving) Modifier.pointerInput(drawingMode, eraserMode, brushColor, brushWidth) {
+                                if (!showOriginalPreview && drawingMode && !loading && !saving) Modifier.pointerInput(drawingMode, eraserMode, brushColor, brushWidth) {
                                     val image = preview ?: return@pointerInput
                                     val fitScale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
                                     val fitWidth = image.width * fitScale
@@ -345,6 +347,12 @@ internal fun ImageEditorDialog(
                         }
                     }
                     error != null -> Text(error!!)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = { showOriginalPreview = !showOriginalPreview },
+                        enabled = !loading && !saving && original != null
+                    ) { Text(if (showOriginalPreview) "Volver a la edición" else "Comparar con original") }
                 }
                 Text("Recorte", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
