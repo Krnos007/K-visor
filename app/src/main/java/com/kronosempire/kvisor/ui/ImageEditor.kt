@@ -57,10 +57,28 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private data class EditorStroke(val points: List<Pair<Float, Float>>, val color: Int, val width: Float)
+
+private data class EditorSnapshot(
+    val rotation: Int,
+    val straighten: Float,
+    val cropRatio: Float?,
+    val cropBounds: Rect?,
+    val brightness: Float,
+    val contrast: Float,
+    val saturation: Float,
+    val overlayText: String,
+    val overlayScale: Float,
+    val overlayX: Float,
+    val overlayY: Float,
+    val overlayColor: Int,
+    val strokes: List<EditorStroke>
+)
+
 
 private fun distanceSquaredToSegment(
     point: Pair<Float, Float>,
@@ -176,6 +194,36 @@ internal fun ImageEditorDialog(
     var strokes by remember(source) { mutableStateOf<List<EditorStroke>>(emptyList()) }
     var redoStrokes by remember(source) { mutableStateOf<List<EditorStroke>>(emptyList()) }
     var activeStroke by remember(source) { mutableStateOf<EditorStroke?>(null) }
+    var undoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
+    var redoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
+    var lastSnapshot by remember(source) { mutableStateOf<EditorSnapshot?>(null) }
+    fun currentSnapshot() = EditorSnapshot(
+        rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation,
+        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList()
+    )
+    fun applySnapshot(snapshot: EditorSnapshot) {
+        rotation = snapshot.rotation
+        straighten = snapshot.straighten
+        cropRatio = snapshot.cropRatio
+        cropBounds = snapshot.cropBounds
+        brightness = snapshot.brightness
+        contrast = snapshot.contrast
+        saturation = snapshot.saturation
+        overlayText = snapshot.overlayText
+        overlayScale = snapshot.overlayScale
+        overlayX = snapshot.overlayX
+        overlayY = snapshot.overlayY
+        overlayColor = snapshot.overlayColor
+        strokes = snapshot.strokes
+        activeStroke = null
+        activeEraserPoints = emptyList()
+        cropMode = false
+        drawingMode = false
+        eraserMode = false
+        previousOverlayText = null
+        redoOverlayText = null
+        redoStrokes = emptyList()
+    }
     var loading by remember(source) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -249,6 +297,20 @@ internal fun ImageEditorDialog(
         }
         loading = false
         if (original == null) error = "No se pudo abrir esta imagen para editarla."
+    }
+
+    // Coalesce rapid slider/drag updates into one undo step after the user pauses.
+    LaunchedEffect(rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) {
+        delay(350)
+        val current = currentSnapshot()
+        val previous = lastSnapshot
+        if (previous == null) {
+            lastSnapshot = current
+        } else if (current != previous) {
+            undoHistory = (undoHistory + previous).takeLast(50)
+            redoHistory = emptyList()
+            lastSnapshot = current
+        }
     }
 
     LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) {
@@ -378,6 +440,34 @@ internal fun ImageEditorDialog(
                         }
                     }
                     error != null -> Text(error!!)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = {
+                            val target = undoHistory.lastOrNull()
+                            if (target != null) {
+                                redoHistory = (redoHistory + currentSnapshot()).takeLast(50)
+                                undoHistory = undoHistory.dropLast(1)
+                                lastSnapshot = target
+                                applySnapshot(target)
+                            }
+                        },
+                        enabled = !loading && !saving && undoHistory.isNotEmpty()
+                    ) { Text("Deshacer") }
+                    TextButton(
+                        onClick = {
+                            val target = redoHistory.lastOrNull()
+                            if (target != null) {
+                                undoHistory = (undoHistory + currentSnapshot()).takeLast(50)
+                                redoHistory = redoHistory.dropLast(1)
+                                lastSnapshot = target
+                                applySnapshot(target)
+                            }
+                        },
+                        enabled = !loading && !saving && redoHistory.isNotEmpty()
+                    ) { Text("Rehacer") }
+                    Spacer(Modifier.weight(1f))
+                    Text("Historial: ${undoHistory.size}/50", style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(
