@@ -31,6 +31,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.items as columnItems
@@ -515,78 +516,84 @@ fun KVisorApp(
                             }
                         }
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 112.dp),
-                            modifier = Modifier.fillMaxSize().padding(padding),
-                            contentPadding = PaddingValues(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val dateKeyComparator = if (sortOption == GallerySort.OLDEST) {
-                                compareBy<String> { it == "Sin fecha" }.thenBy { it }
+                        val timelineGridState = rememberLazyGridState()
+                        var showDateIndicator by remember { mutableStateOf(false) }
+                        val firstVisibleIndex = timelineGridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+                        val activeTimelineImage = sortedVisibleImages.getOrNull(firstVisibleIndex)
+
+                        LaunchedEffect(timelineGridState.isScrollInProgress, firstVisibleIndex) {
+                            if (timelineGridState.isScrollInProgress) {
+                                showDateIndicator = true
+                                delay(950)
+                                if (!timelineGridState.isScrollInProgress) showDateIndicator = false
                             } else {
-                                compareByDescending<String> { it != "Sin fecha" }.thenByDescending { it }
+                                showDateIndicator = false
                             }
-                            val chronologicalSort = sortOption == GallerySort.NEWEST || sortOption == GallerySort.OLDEST
-                            val groupedDays = sortedVisibleImages.groupBy { image ->
-                                val timestamp = image.sortTimestamp()
-                                if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().toString() else "Sin fecha"
-                            }
-                            val dayGroups = if (chronologicalSort) groupedDays.toSortedMap(dateKeyComparator) else groupedDays
-                            val groupedYears = dayGroups.entries.groupBy { (dayKey, _) -> if (dayKey == "Sin fecha") "Sin fecha" else dayKey.take(4) }
-                            val yearGroups = if (chronologicalSort) groupedYears.toSortedMap(dateKeyComparator) else groupedYears
-                            yearGroups.forEach { (year, yearEntries) ->
-                                val yearImages = yearEntries.flatMap { it.value }
-                                item(span = { GridItemSpan(maxLineSpan) }, key = "year:$year") {
-                                    Text(
-                                        "${if (year == "Sin fecha") year else year} · ${yearImages.size} elementos",
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                                        style = MaterialTheme.typography.titleMedium
+                        }
+
+                        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 112.dp),
+                                state = timelineGridState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                items(sortedVisibleImages, key = { it.uri.toString() }) { image ->
+                                    GalleryTile(
+                                        image = image,
+                                        selected = image.uri in selectedUris,
+                                        onClick = {
+                                            if (selectedUris.isNotEmpty()) selectedUris = if (image.uri in selectedUris) selectedUris - image.uri else selectedUris + image.uri
+                                            else selectedImageIndex = images.indexOf(image)
+                                        },
+                                        onLongClick = { selectedUris = selectedUris + image.uri },
+                                        isPinned = image.uri.toString() in boardUris,
+                                        onTogglePin = { toggleBoard(image.uri) }
                                     )
                                 }
-                                val groupedMonths = yearEntries.groupBy { if (it.key == "Sin fecha") "Sin fecha" else it.key.take(7) }
-                                val monthGroups = if (chronologicalSort) groupedMonths.toSortedMap(dateKeyComparator) else groupedMonths
-                                monthGroups.forEach { (monthKey, monthEntries) ->
-                                    val monthImages = monthEntries.flatMap { it.value }
-                                    item(span = { GridItemSpan(maxLineSpan) }, key = "month:$monthKey") {
-                                        val monthDate = runCatching { java.time.YearMonth.parse(monthKey) }.getOrNull()
-                                        val monthLabel = if (monthKey == "Sin fecha") "Fecha no disponible" else monthDate?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: monthKey
+                            }
+
+                            if (showDateIndicator && activeTimelineImage != null) {
+                                val timestamp = activeTimelineImage.sortTimestamp()
+                                val date = if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate() else null
+                                val dayImages = if (date != null) {
+                                    sortedVisibleImages.filter { candidate ->
+                                        val candidateTimestamp = candidate.sortTimestamp()
+                                        candidateTimestamp > 0L &&
+                                            Instant.ofEpochMilli(candidateTimestamp).atZone(ZoneId.systemDefault()).toLocalDate() == date
+                                    }
+                                } else sortedVisibleImages.filter { it.sortTimestamp() <= 0L }
+                                val cameraCount = dayImages.count { it.isCameraPhoto() }
+                                val screenshotCount = dayImages.count { it.isScreenshot() }
+                                val otherCount = dayImages.size - cameraCount - screenshotCount
+                                Surface(
+                                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                    tonalElevation = 6.dp,
+                                    shadowElevation = 4.dp
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                                         Text(
-                                            "$monthLabel · ${monthImages.size}",
-                                            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 5.dp, bottom = 7.dp),
-                                            style = MaterialTheme.typography.titleSmall,
+                                            date?.year?.toString() ?: "Fecha no disponible",
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                    }
-                                    monthEntries.forEach { (dayKey, dayImages) ->
-                                        item(span = { GridItemSpan(maxLineSpan) }, key = "date:$dayKey") {
-                                            val date = runCatching { java.time.LocalDate.parse(dayKey) }.getOrNull()
-                                            val label = date?.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: dayKey
-                                            val cameraCount = dayImages.count { it.isCameraPhoto() }
-                                            val screenshotCount = dayImages.count { it.isScreenshot() }
-                                            val otherCount = dayImages.size - cameraCount - screenshotCount
-                                            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)) {
-                                                Text(label, style = MaterialTheme.typography.bodyLarge)
-                                                Text(
-                                                    "${dayImages.size} elementos  ·  Cámara $cameraCount  ·  Capturas $screenshotCount  ·  Otras $otherCount",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        items(dayImages, key = { it.uri.toString() }) { image ->
-                                            GalleryTile(
-                                                image = image,
-                                                selected = image.uri in selectedUris,
-                                                onClick = {
-                                                    if (selectedUris.isNotEmpty()) selectedUris = if (image.uri in selectedUris) selectedUris - image.uri else selectedUris + image.uri
-                                                    else selectedImageIndex = images.indexOf(image)
-                                                },
-                                                onLongClick = { selectedUris = selectedUris + image.uri },
-                                                isPinned = image.uri.toString() in boardUris,
-                                                onTogglePin = { toggleBoard(image.uri) }
-                                            )
-                                        }
+                                        Text(
+                                            date?.format(DateTimeFormatter.ofPattern("MMMM", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: "Sin fecha",
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        Text(
+                                            date?.format(DateTimeFormatter.ofPattern("EEEE, d", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: "Fecha no disponible",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            "${dayImages.size} fotos · Cámara ${cameraCount} · Capturas ${screenshotCount} · Otras ${otherCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }
