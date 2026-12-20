@@ -94,7 +94,7 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
                 }
             }
             // Verify the encrypted archive can be decrypted before touching the source.
-            openDecrypted(target).use { if (it.read() < 0) throw IllegalStateException("La imagen está vacía o no se pudo verificar") }
+            openDecrypted(target).use { input ->\n                val buffer = ByteArray(8192)\n                var total = 0L\n                while (true) { val read = input.read(buffer); if (read < 0) break; total += read }\n                if (total == 0L) throw IllegalStateException("La imagen está vacía o no se pudo verificar")\n            }
             val values = ContentValues().apply {
                 put("id", id)
                 put("original_uri", uri.toString())
@@ -132,7 +132,7 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
         return result
     }
 
-    fun containsOriginal(uri: Uri): Boolean =
+    fun markSourceDeleted(uri: Uri) {\n        writableDatabase.update("trash", ContentValues().apply { put("source_deleted", 1) }, "original_uri=?", arrayOf(uri.toString()))\n    }\n\n    fun containsOriginal(uri: Uri): Boolean =
         readableDatabase.query("trash", arrayOf("id"), "original_uri=?", arrayOf(uri.toString()), null, null, null, "1")
             .use { it.moveToFirst() }
 
