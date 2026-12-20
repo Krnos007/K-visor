@@ -130,6 +130,20 @@ private enum class GallerySort(val label: String) {
 private fun GalleryImage.sortTimestamp(): Long =
     dateTaken.takeIf { it > 0L } ?: dateAdded * 1000L
 
+private fun galleryImageComparator(sort: GallerySort): Comparator<GalleryImage> =
+    Comparator { first, second ->
+        when (sort) {
+            GallerySort.NEWEST -> second.sortTimestamp().compareTo(first.sortTimestamp())
+            GallerySort.OLDEST -> first.sortTimestamp().compareTo(second.sortTimestamp())
+            GallerySort.NAME_ASC -> first.name.compareTo(second.name, ignoreCase = true)
+            GallerySort.NAME_DESC -> second.name.compareTo(first.name, ignoreCase = true)
+            GallerySort.LARGEST -> second.size.compareTo(first.size)
+            GallerySort.SMALLEST -> first.size.compareTo(second.size)
+            GallerySort.RESOLUTION_HIGH -> (second.width.toLong() * second.height).compareTo(first.width.toLong() * first.height)
+            GallerySort.RESOLUTION_LOW -> (first.width.toLong() * first.height).compareTo(second.width.toLong() * second.height)
+        }
+    }
+
 private enum class SmartCollection(val title: String) {
     ALL("Todas las imágenes"),
     FAVORITES("Favoritos"),
@@ -566,7 +580,7 @@ fun KVisorApp(
                                                 )
                                             }
                                         }
-                                        items(dayImages.sortedWith { first, second ->\n                                            when (sortOption) {\n                                                GallerySort.NEWEST -> second.sortTimestamp().compareTo(first.sortTimestamp())\n                                                GallerySort.OLDEST -> first.sortTimestamp().compareTo(second.sortTimestamp())\n                                                GallerySort.NAME_ASC -> first.name.compareTo(second.name, ignoreCase = true)\n                                                GallerySort.NAME_DESC -> second.name.compareTo(first.name, ignoreCase = true)\n                                                GallerySort.LARGEST -> second.size.compareTo(first.size)\n                                                GallerySort.SMALLEST -> first.size.compareTo(second.size)\n                                                GallerySort.RESOLUTION_HIGH -> (second.width.toLong() * second.height).compareTo(first.width.toLong() * first.height)\n                                                GallerySort.RESOLUTION_LOW -> (first.width.toLong() * first.height).compareTo(second.width.toLong() * second.height)\n                                            }\n                                        }, key = { it.uri.toString() }) { image ->
+                                        items(dayImages.sortedWith(galleryImageComparator(sortOption)), key = { it.uri.toString() }) { image ->
                                             GalleryTile(
                                                 image = image,
                                                 selected = image.uri in selectedUris,
