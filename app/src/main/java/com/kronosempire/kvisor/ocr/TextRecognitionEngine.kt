@@ -51,25 +51,35 @@ class TextRecognitionEngine {
         val recognized = suspendCancellableCoroutine<String?> { continuation ->
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             val closed = AtomicBoolean(false)
+            val completed = AtomicBoolean(false)
 
             fun closeRecognizer() {
                 if (closed.compareAndSet(false, true)) recognizer.close()
             }
 
-            continuation.invokeOnCancellation { closeRecognizer() }
+            continuation.invokeOnCancellation {
+                completed.set(true)
+                closeRecognizer()
+            }
 
             try {
                 recognizer.process(input)
                     .addOnSuccessListener { result ->
-                        continuation.resume(result.text.takeIf { it.isNotBlank() })
+                        if (completed.compareAndSet(false, true)) {
+                            continuation.resume(result.text.takeIf { it.isNotBlank() })
+                        }
                         closeRecognizer()
                     }
                     .addOnFailureListener { error ->
-                        continuation.resumeWith(Result.failure(error))
+                        if (completed.compareAndSet(false, true)) {
+                            continuation.resumeWith(Result.failure(error))
+                        }
                         closeRecognizer()
                     }
             } catch (error: Exception) {
-                continuation.resumeWith(Result.failure(error))
+                if (completed.compareAndSet(false, true)) {
+                    continuation.resumeWith(Result.failure(error))
+                }
                 closeRecognizer()
             }
         }
