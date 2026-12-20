@@ -1268,7 +1268,18 @@ private fun ImageViewer(
                     if (exifDetails.isEmpty()) Text("No hay más datos EXIF disponibles.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton(onClick = { showDetails = false }) { Text("Cerrar") } }
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (hasOriginalBackup) {
+                        TextButton(onClick = {
+                            showDetails = false
+                            restoreError = null
+                            showRestoreConfirm = true
+                        }) { Text("Restaurar original") }
+                    }
+                    TextButton(onClick = { showDetails = false }) { Text("Cerrar") }
+                }
+            }
         )
     }
 
