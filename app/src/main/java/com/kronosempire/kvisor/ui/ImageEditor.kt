@@ -70,6 +70,10 @@ internal fun ImageEditorDialog(
     var contrast by remember(source) { mutableStateOf(1f) }
     var saturation by remember(source) { mutableStateOf(1f) }
     var overlayText by remember(source) { mutableStateOf("") }
+    var overlayScale by remember(source) { mutableStateOf(0.075f) }
+    var overlayX by remember(source) { mutableStateOf(0.5f) }
+    var overlayY by remember(source) { mutableStateOf(0.5f) }
+    var overlayColor by remember(source) { mutableStateOf(android.graphics.Color.WHITE) }
     var loading by remember(source) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -89,7 +93,7 @@ internal fun ImageEditorDialog(
         error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText) }
+                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor) }
             }
             saving = false
             result.onSuccess { onSaved(source) }
@@ -145,10 +149,10 @@ internal fun ImageEditorDialog(
         if (original == null) error = "No se pudo abrir esta imagen para editarla."
     }
 
-    LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText) {
+    LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor) {
         val bitmap = original ?: return@LaunchedEffect
         val nextPreview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
+            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor)
         }
         val previousPreview = preview
         preview = nextPreview
@@ -193,6 +197,17 @@ internal fun ImageEditorDialog(
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
                 Text("Texto sobre la imagen", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
+                EditorSlider("Tamaño del texto", overlayScale, 0.025f..0.16f, { overlayScale = it }, !loading && !saving)
+                EditorSlider("Posición horizontal", overlayX, 0.05f..0.95f, { overlayX = it }, !loading && !saving)
+                EditorSlider("Posición vertical", overlayY, 0.05f..0.95f, { overlayY = it }, !loading && !saving)
+                Text("Color del texto", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(android.graphics.Color.WHITE, android.graphics.Color.BLACK, android.graphics.Color.YELLOW, android.graphics.Color.RED, android.graphics.Color.CYAN).forEach { color ->
+                        TextButton(onClick = { overlayColor = color }, enabled = !loading && !saving) {
+                            Text(if (overlayColor == color) "●" else "○", color = androidx.compose.ui.graphics.Color(color))
+                        }
+                    }
+                }
                 Text("Guardar reemplaza la imagen actual conservando una copia original recuperable. Guardar copia crea otro archivo.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
             }
@@ -222,7 +237,7 @@ internal fun ImageEditorDialog(
                         error = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText) }
+                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor) }
                             }
                             saving = false
                             result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
@@ -276,7 +291,11 @@ private fun renderEditedBitmap(
     brightness: Float,
     contrast: Float,
     saturation: Float,
-    overlayText: String
+    overlayText: String,
+    overlayScale: Float,
+    overlayX: Float,
+    overlayY: Float,
+    overlayColor: Int
 ): Bitmap {
     val cropped = centerCrop(source, cropRatio)
     val matrix = Matrix().apply {
@@ -302,16 +321,17 @@ private fun renderEditedBitmap(
     if (overlayText.isNotBlank()) {
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = android.graphics.Color.WHITE
-            textSize = (output.width.coerceAtMost(output.height) * 0.075f).coerceAtLeast(28f)
+            textSize = (output.width.coerceAtMost(output.height) * overlayScale).coerceAtLeast(18f)
+            this.color = overlayColor
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
             setShadowLayer(textSize * 0.12f, 1f, 2f, android.graphics.Color.BLACK)
         }
         val lines = overlayText.split('\n').take(3)
         val lineHeight = textPaint.textSize * 1.2f
-        val firstBaseline = output.height / 2f - (lines.size - 1) * lineHeight / 2f
+        val firstBaseline = output.height * overlayY - (lines.size - 1) * lineHeight / 2f
         lines.forEachIndexed { index, line ->
-            canvas.drawText(line.take(80), output.width / 2f, firstBaseline + index * lineHeight, textPaint)
+            canvas.drawText(line.take(80), output.width * overlayX, firstBaseline + index * lineHeight, textPaint)
         }
     }
     if (rotated !== source && !rotated.isRecycled) rotated.recycle()
@@ -328,9 +348,13 @@ private fun saveEditedOverOriginal(
     brightness: Float,
     contrast: Float,
     saturation: Float,
-    overlayText: String
+    overlayText: String,
+    overlayScale: Float,
+    overlayX: Float,
+    overlayY: Float,
+    overlayColor: Int
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor)
     try {
         // Preserve the exact source bytes before attempting any overwrite.
         OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
@@ -370,7 +394,11 @@ private fun saveEditedCopy(
     brightness: Float,
     contrast: Float,
     saturation: Float,
-    overlayText: String
+    overlayText: String,
+    overlayScale: Float,
+    overlayX: Float,
+    overlayY: Float,
+    overlayColor: Int
 ): Uri {
     val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
     val name = "K-visor_edit_${System.currentTimeMillis()}.jpg"
