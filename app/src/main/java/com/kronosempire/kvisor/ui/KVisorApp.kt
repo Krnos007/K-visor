@@ -123,8 +123,10 @@ fun KVisorApp(
     }
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var selectedSmartCollection by remember { mutableStateOf(SmartCollection.ALL) }
-    var duplicateUris by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var similarUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var duplicateGroups by remember { mutableStateOf<List<Set<String>>>(emptyList()) }
+    var similarGroups by remember { mutableStateOf<List<Set<String>>>(emptyList()) }
+    val duplicateUris = remember(duplicateGroups) { duplicateGroups.flatten().toSet() }
+    val similarUris = remember(similarGroups) { similarGroups.flatten().toSet() }
     var analysisRunning by remember { mutableStateOf(false) }
     var analysisProgress by remember { mutableStateOf(0) }
     var analysisTotal by remember { mutableStateOf(0) }
@@ -366,7 +368,7 @@ fun KVisorApp(
                                 showFavoritesOnly = false
                                 showAlbums = false
                             }) {
-                                Text("${collection.title} · $count")
+                                Text(when (collection) {\n                                    SmartCollection.DUPLICATES -> "${collection.title} · ${duplicateGroups.size} grupos"\n                                    SmartCollection.SIMILAR -> "${collection.title} · ${similarGroups.size} grupos"\n                                    else -> "${collection.title} · $count"\n                                })
                             }
                         }
                     }
@@ -384,8 +386,8 @@ fun KVisorApp(
                                             analysisTotal = total
                                         }
                                     }
-                                    duplicateUris = result.duplicateGroups.flatten().toSet()
-                                    similarUris = result.similarGroups.flatten().toSet()
+                                    duplicateGroups = result.duplicateGroups
+                                    similarGroups = result.similarGroups
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } finally {
@@ -400,7 +402,7 @@ fun KVisorApp(
                         CircularProgressIndicator()
                     } else if (duplicateUris.isNotEmpty() || similarUris.isNotEmpty()) {
                         Text(
-                            "${duplicateUris.size} imágenes duplicadas · ${similarUris.size} similares",
+                            "${duplicateGroups.size} grupos duplicados · ${similarGroups.size} grupos similares",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
