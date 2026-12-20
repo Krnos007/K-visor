@@ -41,9 +41,10 @@ internal class OriginalImageBackupStore(context: Context) {
         val temporary = File(destination.parentFile, "${destination.name}.tmp")
         try {
             source.use { input -> encryptToFile(input, temporary) }
-            val encryptedDigest = temporary.inputStream().use(::sha256)
-            val sourceDigest = openBackupInputStream(temporary).use(::sha256)
-            check(MessageDigest.isEqual(sourceDigest, encryptedDigest)) {
+            val originalDigest = appContext.contentResolver.openInputStream(uri)?.use(::sha256)
+                ?: error("No se pudo verificar la imagen original después de cifrarla.")
+            val encryptedDigest = openBackupInputStream(temporary).use(::sha256)
+            check(MessageDigest.isEqual(originalDigest, encryptedDigest)) {
                 "No se pudo verificar la copia cifrada de la imagen original."
             }
             if (destination.exists()) check(destination.delete()) {
@@ -68,6 +69,9 @@ internal class OriginalImageBackupStore(context: Context) {
         val backup = backupFile(uri)
         check(hasBackup(uri)) { "No existe una copia original para esta imagen." }
         migrateLegacyBackupIfNeeded(backup)
+        // Authenticate the complete GCM payload before opening the destination;
+        // a damaged backup must never truncate the user's current image.
+        openBackupInputStream(backup).use(::sha256)
         val output = appContext.contentResolver.openOutputStream(uri, "wt")
             ?: error("Android no permitió recuperar la imagen original.")
         openBackupInputStream(backup).use { input ->
