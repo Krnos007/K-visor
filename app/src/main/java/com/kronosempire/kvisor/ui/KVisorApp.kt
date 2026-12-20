@@ -28,15 +28,15 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,17 +56,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
 import coil3.compose.AsyncImage
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class GalleryImage(
     val uri: Uri,
-    val name: String,
-    val dateAdded: Long
+    val name: String
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,7 +77,8 @@ fun KVisorApp() {
     var selectedImage by remember { mutableStateOf<GalleryImage?>(null) }
     var hasPermission by remember { mutableStateOf(hasImagePermission(context)) }
     var loading by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -100,11 +101,16 @@ fun KVisorApp() {
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
             loading = true
-            images = loadImages(context)
+            images = withContext(Dispatchers.IO) { loadImages(context) }
             loading = false
         } else {
             images = emptyList()
         }
+    }
+
+    val visibleImages = remember(images, searchQuery) {
+        if (searchQuery.isBlank()) images
+        else images.filter { it.name.contains(searchQuery.trim(), ignoreCase = true) }
     }
 
     MaterialTheme {
@@ -112,32 +118,11 @@ fun KVisorApp() {
             topBar = {
                 TopAppBar(
                     title = {
-                        Text(
-                            "K-visor",
-                            style = MaterialTheme.typography.titleLarge
-                        )
+                        Text("K-visor", style = MaterialTheme.typography.titleLarge)
                     },
                     actions = {
-                        IconButton(onClick = { /* Search UI will be added with gallery indexing. */ }) {
-                            Icon(Icons.Outlined.Search, contentDescription = "Buscar")
-                        }
-                        Box {
-                            IconButton(onClick = { showMenu = true }) {
-                                Icon(Icons.Outlined.MoreVert, contentDescription = "Más opciones")
-                            }
-                            androidx.compose.material3.DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false }
-                            ) {
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Configuración") },
-                                    onClick = { showMenu = false }
-                                )
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Baúl privado") },
-                                    onClick = { showMenu = false }
-                                )
-                            }
+                        IconButton(onClick = { showSearch = true }) {
+                            Icon(Icons.Outlined.Search, contentDescription = "Buscar imágenes")
                         }
                     }
                 )
@@ -154,7 +139,10 @@ fun KVisorApp() {
                 ) {
                     CircularProgressIndicator()
                 }
-                images.isEmpty() -> EmptyGallery(Modifier.padding(padding))
+                visibleImages.isEmpty() -> EmptyGallery(
+                    modifier = Modifier.padding(padding),
+                    isSearchResult = searchQuery.isNotBlank()
+                )
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 112.dp),
                     modifier = Modifier.fillMaxSize().padding(padding),
@@ -162,7 +150,7 @@ fun KVisorApp() {
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(images, key = { it.uri.toString() }) { image ->
+                    items(visibleImages, key = { it.uri.toString() }) { image ->
                         AsyncImage(
                             model = image.uri,
                             contentDescription = image.name,
@@ -178,11 +166,32 @@ fun KVisorApp() {
         }
     }
 
-    selectedImage?.let { image ->
-        ImageViewer(
-            image = image,
-            onDismiss = { selectedImage = null }
+    if (showSearch) {
+        AlertDialog(
+            onDismissRequest = { showSearch = false },
+            title = { Text("Buscar en la galería") },
+            text = {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = { Text("Nombre de archivo") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showSearch = false }) { Text("Listo") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    searchQuery = ""
+                    showSearch = false
+                }) { Text("Limpiar") }
+            }
         )
+    }
+
+    selectedImage?.let { image ->
+        ImageViewer(image = image, onDismiss = { selectedImage = null })
     }
 }
 
@@ -206,10 +215,10 @@ private fun PermissionState(modifier: Modifier = Modifier, onRequest: () -> Unit
 }
 
 @Composable
-private fun EmptyGallery(modifier: Modifier = Modifier) {
+private fun EmptyGallery(modifier: Modifier = Modifier, isSearchResult: Boolean = false) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(
-            "Todavía no hay imágenes para mostrar.",
+            if (isSearchResult) "No hay imágenes con ese nombre." else "Todavía no hay imágenes para mostrar.",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -257,9 +266,7 @@ private fun ImageViewer(image: GalleryImage, onDismiss: () -> Unit) {
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit
             )
             Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(18.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (scanning) {
@@ -274,7 +281,7 @@ private fun ImageViewer(image: GalleryImage, onDismiss: () -> Unit) {
                     Surface(shape = RoundedCornerShape(24.dp), color = Color(0xCC202020)) {
                         IconButton(onClick = { showText = true }) {
                             Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
+                                imageVector = Icons.Outlined.TextFields,
                                 contentDescription = "Extraer texto",
                                 tint = Color.White
                             )
@@ -299,10 +306,11 @@ private fun ImageViewer(image: GalleryImage, onDismiss: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Texto de K-visor", recognizedText))
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText("Texto de K-visor", recognizedText)
+                    )
                     showText = false
                 }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null)
                     Text("Copiar")
                 }
             },
@@ -313,26 +321,21 @@ private fun ImageViewer(image: GalleryImage, onDismiss: () -> Unit) {
     }
 }
 
-private fun hasImagePermission(context: Context): Boolean {
-    val permission = when {
-        Build.VERSION.SDK_INT >= 34 -> {
-            context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
-                context.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
-        }
-        Build.VERSION.SDK_INT >= 33 ->
-            context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
-        else ->
-            context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-    }
-    return permission
+private fun hasImagePermission(context: Context): Boolean = when {
+    Build.VERSION.SDK_INT >= 34 ->
+        context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+            context.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+    Build.VERSION.SDK_INT >= 33 ->
+        context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+    else ->
+        context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 }
 
 private fun loadImages(context: Context): List<GalleryImage> {
     val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val projection = arrayOf(
         MediaStore.Images.Media._ID,
-        MediaStore.Images.Media.DISPLAY_NAME,
-        MediaStore.Images.Media.DATE_ADDED
+        MediaStore.Images.Media.DISPLAY_NAME
     )
     val images = mutableListOf<GalleryImage>()
     context.contentResolver.query(
@@ -344,13 +347,11 @@ private fun loadImages(context: Context): List<GalleryImage> {
     )?.use { cursor ->
         val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
         val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-        val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
         while (cursor.moveToNext()) {
             val id = cursor.getLong(idColumn)
             images += GalleryImage(
                 uri = ContentUris.withAppendedId(collection, id),
-                name = cursor.getString(nameColumn).orEmpty(),
-                dateAdded = cursor.getLong(dateColumn)
+                name = cursor.getString(nameColumn).orEmpty()
             )
         }
     }
