@@ -78,8 +78,11 @@ fun KVisorApp(
     onIncomingUrisHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var images by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
+    var libraryImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     var sharedImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
+    val images = remember(libraryImages, sharedImages) {
+        (sharedImages + libraryImages).distinctBy { it.uri }
+    }
     var selectedImageIndex by remember { mutableStateOf<Int?>(null) }
     var hasPermission by remember { mutableStateOf(hasImagePermission(context)) }
     var loading by remember { mutableStateOf(false) }
@@ -108,10 +111,10 @@ fun KVisorApp(
         if (hasPermission) {
             loading = true
             val libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
-            images = (sharedImages + libraryImages).distinctBy { it.uri }
+            libraryImages = libraryImages
             loading = false
         } else {
-            images = emptyList()
+            libraryImages = emptyList()
         }
     }
 
@@ -121,7 +124,6 @@ fun KVisorApp(
                 GalleryImage(uri, uri.lastPathSegment?.substringAfterLast('/') ?: "Imagen compartida")
             }
             sharedImages = (newImages + sharedImages).distinctBy { it.uri }
-            images = (newImages + images).distinctBy { it.uri }
             selectedImageIndex = 0
             onIncomingUrisHandled()
         }
