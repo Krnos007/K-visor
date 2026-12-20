@@ -1063,6 +1063,7 @@ private fun ImageViewer(
     onSaved: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val ocrEngine = remember { TextRecognitionEngine() }
     val originalBackupStore = remember(context) { OriginalImageBackupStore(context) }
     var currentIndex by remember { mutableStateOf(initialIndex.coerceIn(images.indices)) }
@@ -1219,9 +1220,7 @@ private fun ImageViewer(
                 TextButton(enabled = !restoringOriginal, onClick = {
                     restoringOriginal = true
                     restoreError = null
-                    androidx.compose.runtime.rememberCoroutineScope
-                    val restoreScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
-                    restoreScope.launch {
+                    scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             runCatching { originalBackupStore.restore(image.uri) }
                         }
