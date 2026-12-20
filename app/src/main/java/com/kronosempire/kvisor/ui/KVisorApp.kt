@@ -2,6 +2,7 @@ package com.kronosempire.kvisor.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.RecoverableSecurityException
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -729,11 +730,24 @@ fun KVisorApp(
                                                     }.onFailure { trashMessage = "No se pudo solicitar el borrado: ${it.message}" }
                                                 } else {
                                                     scope.launch {
-                                                        val deleted = withContext(Dispatchers.IO) { runCatching { context.contentResolver.delete(original, null, null) > 0 }.getOrDefault(false) }
-                                                        if (deleted) withContext(Dispatchers.IO) { trashStore.markSourceDeleted(original) }
-                                                        trashMessage = if (deleted) "Original eliminado" else "Android no autorizó eliminar el original en esta versión"
-                                                        refreshTrash()
-                                                        libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
+                                                        var recoverySender: android.content.IntentSender? = null
+                                                        val deleted = withContext(Dispatchers.IO) {
+                                                            try {
+                                                                context.contentResolver.delete(original, null, null) > 0
+                                                            } catch (recoverable: RecoverableSecurityException) {
+                                                                recoverySender = recoverable.userAction.actionIntent.intentSender
+                                                                false
+                                                            } catch (_: Exception) { false }
+                                                        }
+                                                        if (recoverySender != null) {
+                                                            pendingDeleteUris = listOf(original)
+                                                            deleteRequestLauncher.launch(IntentSenderRequest.Builder(recoverySender!!).build())
+                                                        } else {
+                                                            if (deleted) withContext(Dispatchers.IO) { trashStore.markSourceDeleted(original) }
+                                                            trashMessage = if (deleted) "Original eliminado" else "Android no autorizó eliminar el original en esta versión"
+                                                            refreshTrash()
+                                                            libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
+                                                        }
                                                     }
                                                 }
                                             }) { Text("Solicitar eliminación del original") }
