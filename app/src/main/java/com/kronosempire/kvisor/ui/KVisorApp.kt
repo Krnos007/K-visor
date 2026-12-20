@@ -352,8 +352,8 @@ fun KVisorApp(
         ImageViewer(
             images = images,
             initialIndex = index,
-            isFavorite = images.getOrNull(index)?.uri?.toString() in favoriteUris,
-            onToggleFavorite = { images.getOrNull(index)?.uri?.let(::toggleFavorite) },
+            favoriteUris = favoriteUris,
+            onToggleFavorite = ::toggleFavorite,
             onDismiss = { selectedImageIndex = null }
         )
     }
@@ -392,8 +392,8 @@ private fun EmptyGallery(modifier: Modifier = Modifier, isSearchResult: Boolean 
 private fun ImageViewer(
     images: List<GalleryImage>,
     initialIndex: Int,
-    isFavorite: Boolean,
-    onToggleFavorite: () -> Unit,
+    favoriteUris: Set<String>,
+    onToggleFavorite: (Uri) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -447,7 +447,8 @@ private fun ImageViewer(
                 Text("${currentIndex + 1} / ${images.size}", color = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(16.dp))
                 Row(modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(shape = CircleShape, color = Color(0x99000000)) {
-                        IconButton(onClick = onToggleFavorite) {
+                        val isFavorite = image.uri.toString() in favoriteUris
+                        IconButton(onClick = { onToggleFavorite(image.uri) }) {
                             Icon(
                                 Icons.Outlined.Star,
                                 contentDescription = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
