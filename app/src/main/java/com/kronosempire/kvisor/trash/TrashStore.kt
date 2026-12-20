@@ -86,7 +86,6 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
             val input = app.contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("No se pudo leer la imagen original")
             input.use { source ->
-                File(target, "unused").parentFile?.mkdirs()
                 val cipher = newCipher(Cipher.ENCRYPT_MODE)
                 val iv = cipher.iv
                 target.outputStream().use { raw ->
@@ -95,7 +94,7 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
                 }
             }
             // Verify the encrypted archive can be decrypted before touching the source.
-            openDecrypted(target).use { it.copyOfRange(0, 1) }
+            openDecrypted(target).use { if (it.read() < 0) throw IllegalStateException("La imagen está vacía o no se pudo verificar") }
             val values = ContentValues().apply {
                 put("id", id)
                 put("original_uri", uri.toString())
