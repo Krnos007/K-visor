@@ -311,9 +311,9 @@ private fun saveEditedOverOriginal(
     cropRatio: Float?,
     brightness: Float,
     contrast: Float,
-    saturation: Float
-,
-    overlayText: String): Uri {
+    saturation: Float,
+    overlayText: String
+): Uri {
     val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
     try {
         // Preserve the exact source bytes before attempting any overwrite.
