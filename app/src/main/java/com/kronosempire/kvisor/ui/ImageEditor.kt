@@ -297,7 +297,7 @@ internal fun ImageEditorDialog(
                         error = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor) }
+                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) }
                             }
                             saving = false
                             result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
@@ -436,7 +436,7 @@ private fun saveEditedOverOriginal(
     overlayColor: Int,
     strokes: List<EditorStroke>
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes)
     try {
         // Preserve the exact source bytes before attempting any overwrite.
         OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
@@ -480,9 +480,10 @@ private fun saveEditedCopy(
     overlayScale: Float,
     overlayX: Float,
     overlayY: Float,
-    overlayColor: Int
+    overlayColor: Int,
+    strokes: List<EditorStroke>
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes)
     val name = "K-visor_edit_${System.currentTimeMillis()}.jpg"
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
