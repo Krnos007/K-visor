@@ -159,8 +159,7 @@ internal fun ImageEditorDialog(
                                 val request = MediaStore.createWriteRequest(context.contentResolver, listOf(source))
                                 writeAccessLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
                             }.onFailure {
-                                // Non-MediaStore content providers may grant write access directly.
-                                persistEditedOriginal()
+                                error = "Android no pudo solicitar permiso para modificar este archivo. El original permanece intacto; usa «Guardar copia»."
                             }
                         } else {
                             persistEditedOriginal()
