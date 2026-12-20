@@ -389,18 +389,7 @@ fun KVisorApp(
     }
 
     val sortedVisibleImages = remember(visibleImages, sortOption) {
-        visibleImages.sortedWith { first, second ->
-            when (sortOption) {
-                GallerySort.NEWEST -> second.sortTimestamp().compareTo(first.sortTimestamp())
-                GallerySort.OLDEST -> first.sortTimestamp().compareTo(second.sortTimestamp())
-                GallerySort.NAME_ASC -> first.name.compareTo(second.name, ignoreCase = true)
-                GallerySort.NAME_DESC -> second.name.compareTo(first.name, ignoreCase = true)
-                GallerySort.LARGEST -> second.size.compareTo(first.size)
-                GallerySort.SMALLEST -> first.size.compareTo(second.size)
-                GallerySort.RESOLUTION_HIGH -> (second.width.toLong() * second.height).compareTo(first.width.toLong() * first.height)
-                GallerySort.RESOLUTION_LOW -> (first.width.toLong() * first.height).compareTo(second.width.toLong() * second.height)
-            }
-        }
+        visibleImages.sortedWith(galleryImageComparator(sortOption))
     }
 
     MaterialTheme {
@@ -538,12 +527,15 @@ fun KVisorApp(
                             } else {
                                 compareByDescending<String> { it != "Sin fecha" }.thenByDescending { it }
                             }
-                            val dayGroups = visibleImages.groupBy { image ->
+                            val chronologicalSort = sortOption == GallerySort.NEWEST || sortOption == GallerySort.OLDEST
+                            val groupedDays = sortedVisibleImages.groupBy { image ->
                                 val timestamp = image.sortTimestamp()
                                 if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().toString() else "Sin fecha"
-                            }.toSortedMap(dateKeyComparator)
-                            val yearGroups = dayGroups.entries.groupBy { (dayKey, _) -> if (dayKey == "Sin fecha") "Sin fecha" else dayKey.take(4) }
-                            yearGroups.toSortedMap(dateKeyComparator).forEach { (year, yearEntries) ->
+                            }
+                            val dayGroups = if (chronologicalSort) groupedDays.toSortedMap(dateKeyComparator) else groupedDays
+                            val groupedYears = dayGroups.entries.groupBy { (dayKey, _) -> if (dayKey == "Sin fecha") "Sin fecha" else dayKey.take(4) }
+                            val yearGroups = if (chronologicalSort) groupedYears.toSortedMap(dateKeyComparator) else groupedYears
+                            yearGroups.forEach { (year, yearEntries) ->
                                 val yearImages = yearEntries.flatMap { it.value }
                                 item(span = { GridItemSpan(maxLineSpan) }, key = "year:$year") {
                                     Text(
@@ -552,7 +544,9 @@ fun KVisorApp(
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                 }
-                                yearEntries.groupBy { if (it.key == "Sin fecha") "Sin fecha" else it.key.take(7) }.toSortedMap(dateKeyComparator).forEach { (monthKey, monthEntries) ->
+                                val groupedMonths = yearEntries.groupBy { if (it.key == "Sin fecha") "Sin fecha" else it.key.take(7) }
+                                val monthGroups = if (chronologicalSort) groupedMonths.toSortedMap(dateKeyComparator) else groupedMonths
+                                monthGroups.forEach { (monthKey, monthEntries) ->
                                     val monthImages = monthEntries.flatMap { it.value }
                                     item(span = { GridItemSpan(maxLineSpan) }, key = "month:$monthKey") {
                                         val monthDate = runCatching { java.time.YearMonth.parse(monthKey) }.getOrNull()
@@ -580,7 +574,7 @@ fun KVisorApp(
                                                 )
                                             }
                                         }
-                                        items(dayImages.sortedWith(galleryImageComparator(sortOption)), key = { it.uri.toString() }) { image ->
+                                        items(dayImages, key = { it.uri.toString() }) { image ->
                                             GalleryTile(
                                                 image = image,
                                                 selected = image.uri in selectedUris,
