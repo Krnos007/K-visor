@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Close
@@ -87,6 +88,11 @@ fun KVisorApp(
 ) {
     val context = LocalContext.current
     val ocrTextStore = remember { OcrTextStore(context.applicationContext) }
+    val favoritesPrefs = remember { context.getSharedPreferences("kvisor_gallery", Context.MODE_PRIVATE) }
+    var favoriteUris by remember {
+        mutableStateOf(favoritesPrefs.getStringSet("favorites", emptySet()).orEmpty().toSet())
+    }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
     var libraryImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     var sharedImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     val images = remember(libraryImages, sharedImages) {
@@ -99,6 +105,13 @@ fun KVisorApp(
     var showAlbums by remember { mutableStateOf(false) }
     var selectedAlbum by remember { mutableStateOf<String?>(null) }
     var selectedUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
+
+    fun toggleFavorite(uri: Uri) {
+        val key = uri.toString()
+        val updated = if (key in favoriteUris) favoriteUris - key else favoriteUris + key
+        favoriteUris = updated
+        favoritesPrefs.edit().putStringSet("favorites", updated.toSet()).apply()
+    }
     var searchQuery by remember { mutableStateOf("") }
     var ocrMatchedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -156,9 +169,10 @@ fun KVisorApp(
     }
 
     val albumNames = remember(images) { images.map { it.albumName }.distinct().sorted() }
-    val visibleImages = remember(images, searchQuery, ocrMatchedUris, selectedAlbum) {
+    val visibleImages = remember(images, searchQuery, ocrMatchedUris, selectedAlbum, showFavoritesOnly, favoriteUris) {
         images.filter { image ->
-            (selectedAlbum == null || image.albumName == selectedAlbum) &&
+            (!showFavoritesOnly || image.uri.toString() in favoriteUris) &&
+                (selectedAlbum == null || image.albumName == selectedAlbum) &&
                 (searchQuery.isBlank() ||
                     image.name.contains(searchQuery.trim(), ignoreCase = true) ||
                     image.uri.toString() in ocrMatchedUris)
@@ -282,13 +296,24 @@ fun KVisorApp(
             title = { Text("Álbumes") },
             text = {
                 Column {
-                    TextButton(onClick = { selectedAlbum = null; showAlbums = false }) {
+                    TextButton(onClick = {
+                        selectedAlbum = null
+                        showFavoritesOnly = false
+                        showAlbums = false
+                    }) {
                         Text("Todas las imágenes · ${images.size}")
+                    }
+                    TextButton(onClick = {
+                        selectedAlbum = null
+                        showFavoritesOnly = true
+                        showAlbums = false
+                    }) {
+                        Text("Favoritos · ${images.count { it.uri.toString() in favoriteUris }}")
                     }
                     androidx.compose.foundation.lazy.LazyColumn {
                         columnItems(albumNames, key = { it }) { album ->
                             val count = images.count { it.albumName == album }
-                            TextButton(onClick = { selectedAlbum = album; showAlbums = false }) {
+                            TextButton(onClick = { selectedAlbum = album; showFavoritesOnly = false; showAlbums = false }) {
                                 Text("$album · $count")
                             }
                         }
@@ -324,7 +349,13 @@ fun KVisorApp(
     }
 
     selectedImageIndex?.let { index ->
-        ImageViewer(images = images, initialIndex = index, onDismiss = { selectedImageIndex = null })
+        ImageViewer(
+            images = images,
+            initialIndex = index,
+            isFavorite = images.getOrNull(index)?.uri?.toString() in favoriteUris,
+            onToggleFavorite = { images.getOrNull(index)?.uri?.let(::toggleFavorite) },
+            onDismiss = { selectedImageIndex = null }
+        )
     }
 }
 
@@ -358,7 +389,13 @@ private fun EmptyGallery(modifier: Modifier = Modifier, isSearchResult: Boolean 
 }
 
 @Composable
-private fun ImageViewer(images: List<GalleryImage>, initialIndex: Int, onDismiss: () -> Unit) {
+private fun ImageViewer(
+    images: List<GalleryImage>,
+    initialIndex: Int,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     val ocrEngine = remember { TextRecognitionEngine() }
     var currentIndex by remember { mutableStateOf(initialIndex.coerceIn(images.indices)) }
@@ -409,6 +446,15 @@ private fun ImageViewer(images: List<GalleryImage>, initialIndex: Int, onDismiss
                 }
                 Text("${currentIndex + 1} / ${images.size}", color = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(16.dp))
                 Row(modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Color(0x99000000)) {
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(
+                                Icons.Outlined.Star,
+                                contentDescription = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
+                                tint = if (isFavorite) Color(0xFFFFD54F) else Color.White
+                            )
+                        }
+                    }
                     if (scanning) {
                         Surface(shape = CircleShape, color = Color(0x99000000)) {
                             CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(22.dp), color = Color.White, strokeWidth = 2.dp)
