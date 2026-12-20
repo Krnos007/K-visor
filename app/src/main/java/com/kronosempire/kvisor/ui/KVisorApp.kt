@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import com.kronosempire.kvisor.ocr.OcrTextStore
 import com.kronosempire.kvisor.ocr.TextRecognitionEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +78,7 @@ fun KVisorApp(
     onIncomingUrisHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val ocrTextStore = remember { OcrTextStore(context.applicationContext) }
     var libraryImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     var sharedImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     val images = remember(libraryImages, sharedImages) {
@@ -87,6 +89,7 @@ fun KVisorApp(
     var loading by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var ocrMatchedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -128,9 +131,23 @@ fun KVisorApp(
         }
     }
 
-    val visibleImages = remember(images, searchQuery) {
+    LaunchedEffect(searchQuery, images) {
+        if (searchQuery.isBlank()) {
+            ocrMatchedUris = emptySet()
+        } else {
+            val matches = withContext(Dispatchers.IO) {
+                runCatching { ocrTextStore.searchUris(searchQuery) }.getOrDefault(emptySet())
+            }
+            ocrMatchedUris = matches
+        }
+    }
+
+    val visibleImages = remember(images, searchQuery, ocrMatchedUris) {
         if (searchQuery.isBlank()) images
-        else images.filter { it.name.contains(searchQuery.trim(), ignoreCase = true) }
+        else images.filter {
+            it.name.contains(searchQuery.trim(), ignoreCase = true) ||
+                it.uri.toString() in ocrMatchedUris
+        }
     }
 
     MaterialTheme {
@@ -195,7 +212,7 @@ fun KVisorApp(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     singleLine = true,
-                    placeholder = { Text("Nombre de archivo") }
+                    placeholder = { Text("Nombre o texto reconocido") }
                 )
             },
             confirmButton = {
