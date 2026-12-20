@@ -73,9 +73,13 @@ private data class GalleryImage(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KVisorApp() {
+fun KVisorApp(
+    incomingUris: List<Uri> = emptyList(),
+    onIncomingUrisHandled: () -> Unit = {}
+) {
     val context = LocalContext.current
     var images by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
+    var sharedImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     var selectedImageIndex by remember { mutableStateOf<Int?>(null) }
     var hasPermission by remember { mutableStateOf(hasImagePermission(context)) }
     var loading by remember { mutableStateOf(false) }
@@ -103,10 +107,23 @@ fun KVisorApp() {
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
             loading = true
-            images = withContext(Dispatchers.IO) { loadImages(context) }
+            val libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
+            images = (sharedImages + libraryImages).distinctBy { it.uri }
             loading = false
         } else {
             images = emptyList()
+        }
+    }
+
+    LaunchedEffect(incomingUris) {
+        if (incomingUris.isNotEmpty()) {
+            val newImages = incomingUris.map { uri ->
+                GalleryImage(uri, uri.lastPathSegment?.substringAfterLast('/') ?: "Imagen compartida")
+            }
+            sharedImages = (newImages + sharedImages).distinctBy { it.uri }
+            images = (newImages + images).distinctBy { it.uri }
+            selectedImageIndex = 0
+            onIncomingUrisHandled()
         }
     }
 
