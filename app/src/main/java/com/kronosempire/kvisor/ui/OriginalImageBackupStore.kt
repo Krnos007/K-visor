@@ -29,7 +29,9 @@ internal class OriginalImageBackupStore(context: Context) {
             check(temporary.length() > 0L) { "La copia original está vacía." }
             if (destination.exists()) destination.delete()
             check(temporary.renameTo(destination)) { "No se pudo conservar la copia original." }
-            preferences.edit().putString(uri.toString(), destination.name).commit()
+            check(preferences.edit().putString(uri.toString(), destination.name).commit()) {
+                "No se pudo registrar la copia original de forma segura."
+            }
         } catch (failure: Throwable) {
             temporary.delete()
             destination.delete()
