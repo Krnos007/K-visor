@@ -312,7 +312,8 @@ private fun saveEditedOverOriginal(
     brightness: Float,
     contrast: Float,
     saturation: Float
-): Uri {
+,
+    overlayText: String): Uri {
     val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
     try {
         // Preserve the exact source bytes before attempting any overwrite.
@@ -353,8 +354,9 @@ private fun saveEditedCopy(
     brightness: Float,
     contrast: Float,
     saturation: Float
-): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation)
+,
+    overlayText: String): Uri {
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
     val name = "K-visor_edit_${System.currentTimeMillis()}.jpg"
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
