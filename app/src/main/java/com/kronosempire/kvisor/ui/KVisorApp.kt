@@ -333,35 +333,61 @@ fun KVisorApp(
                             val timestamp = image.dateTaken.takeIf { it > 0L } ?: image.dateAdded * 1000L
                             if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().toString() else "Sin fecha"
                         }.toSortedMap(compareByDescending { it })
-                        dayGroups.forEach { (dayKey, dayImages) ->
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "date:$dayKey") {
-                                val date = runCatching { java.time.LocalDate.parse(dayKey) }.getOrNull()
-                                val label = date?.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: dayKey
-                                val cameraCount = dayImages.count { it.isCameraPhoto() }
-                                val screenshotCount = dayImages.count { it.isScreenshot() }
-                                val favoriteCount = dayImages.count { it.uri.toString() in favoriteUris }
-                                val otherCount = dayImages.size - cameraCount - screenshotCount
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
-                                    Text(label, style = MaterialTheme.typography.titleSmall)
+                        val yearGroups = dayGroups.entries.groupBy { (dayKey, _) -> dayKey.take(4) }
+                        yearGroups.toSortedMap(compareByDescending { it }).forEach { (year, yearEntries) ->
+                            val yearImages = yearEntries.flatMap { it.value }
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "year:$year") {
+                                Text(
+                                    "Año $year · ${yearImages.size} imágenes · Cámara ${yearImages.count { it.isCameraPhoto() }} · Capturas ${yearImages.count { it.isScreenshot() }}",
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            yearEntries.groupBy { it.key.take(7) }.toSortedMap(compareByDescending { it }).forEach { (monthKey, monthEntries) ->
+                                val monthImages = monthEntries.flatMap { it.value }
+                                item(span = { GridItemSpan(maxLineSpan) }, key = "month:$monthKey") {
+                                    val monthDate = runCatching { java.time.YearMonth.parse(monthKey) }.getOrNull()
+                                    val monthLabel = monthDate?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: monthKey
                                     Text(
-                                        "${dayImages.size} imágenes  ·  Cámara $cameraCount  ·  Capturas $screenshotCount  ·  Favoritos $favoriteCount  ·  Otras $otherCount",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        "$monthLabel · ${monthImages.size} imágenes · Cámara ${monthImages.count { it.isCameraPhoto() }} · Capturas ${monthImages.count { it.isScreenshot() }} · Favoritos ${monthImages.count { it.uri.toString() in favoriteUris }}",
+                                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 5.dp, bottom = 7.dp),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                            }
-                            items(dayImages, key = { it.uri.toString() }) { image ->
-                                GalleryTile(
-                                    image = image,
-                                    selected = image.uri in selectedUris,
-                                    onClick = {
-                                        if (selectedUris.isNotEmpty()) selectedUris = if (image.uri in selectedUris) selectedUris - image.uri else selectedUris + image.uri
-                                        else selectedImageIndex = images.indexOf(image)
-                                    },
-                                    onLongClick = { selectedUris = selectedUris + image.uri },
-                                    isPinned = image.uri.toString() in boardUris,
-                                    onTogglePin = { toggleBoard(image.uri) }
-                                )
+                                monthEntries.forEach { (dayKey, dayImages) ->
+                                    item(span = { GridItemSpan(maxLineSpan) }, key = "date:$dayKey") {
+                                        val date = runCatching { java.time.LocalDate.parse(dayKey) }.getOrNull()
+                                        val label = date?.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: dayKey
+                                        val cameraCount = dayImages.count { it.isCameraPhoto() }
+                                        val screenshotCount = dayImages.count { it.isScreenshot() }
+                                        val favoriteCount = dayImages.count { it.uri.toString() in favoriteUris }
+                                        val duplicateCount = dayImages.count { it.uri.toString() in duplicateUris }
+                                        val similarCount = dayImages.count { it.uri.toString() in similarUris }
+                                        val otherCount = dayImages.size - cameraCount - screenshotCount
+                                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)) {
+                                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                                            Text(
+                                                "${dayImages.size} fotos · Cámara $cameraCount · Capturas $screenshotCount · Favoritos $favoriteCount · Duplicadas $duplicateCount · Similares $similarCount · Otras $otherCount",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    items(dayImages, key = { it.uri.toString() }) { image ->
+                                        GalleryTile(
+                                            image = image,
+                                            selected = image.uri in selectedUris,
+                                            onClick = {
+                                                if (selectedUris.isNotEmpty()) selectedUris = if (image.uri in selectedUris) selectedUris - image.uri else selectedUris + image.uri
+                                                else selectedImageIndex = images.indexOf(image)
+                                            },
+                                            onLongClick = { selectedUris = selectedUris + image.uri },
+                                            isPinned = image.uri.toString() in boardUris,
+                                            onTogglePin = { toggleBoard(image.uri) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
