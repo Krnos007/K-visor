@@ -256,7 +256,7 @@ fun KVisorApp(
                                             selectedUris = if (image.uri in selectedUris) selectedUris - image.uri
                                             else selectedUris + image.uri
                                         } else {
-                                            selectedImageIndex = images.indexOf(image)
+                                            selectedImageIndex = visibleImages.indexOf(image)
                                         }
                                     },
                                     onLongClick = {
@@ -350,7 +350,7 @@ fun KVisorApp(
 
     selectedImageIndex?.let { index ->
         ImageViewer(
-            images = images,
+            images = visibleImages,
             initialIndex = index,
             favoriteUris = favoriteUris,
             onToggleFavorite = ::toggleFavorite,
