@@ -43,6 +43,8 @@ internal class OriginalImageBackupStore(context: Context) {
         val output = appContext.contentResolver.openOutputStream(uri, "wt")
             ?: error("Android no permitió escribir sobre esta imagen.")
         backup.inputStream().use { input -> output.use { input.copyTo(it) } }
+        check(backup.delete()) { "La imagen se restauró, pero no se pudo limpiar la copia de seguridad." }
+        preferences.edit().remove(uri.toString()).commit()
     }
 
     private fun backupFile(uri: Uri): File {
