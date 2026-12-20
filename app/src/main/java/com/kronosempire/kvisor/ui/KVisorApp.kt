@@ -82,6 +82,11 @@ import com.kronosempire.kvisor.gallery.GalleryPhotoAnalyzer
 import com.kronosempire.kvisor.trash.TrashStore
 import com.kronosempire.kvisor.trash.TrashEntry
 import com.kronosempire.kvisor.trash.TrashPinSecurity
+import com.kronosempire.kvisor.trash.TrashCleanupWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -260,7 +265,15 @@ fun KVisorApp(
         permissionLauncher.launch(permissions)
     }
 
-    LaunchedEffect(Unit) { refreshTrash() }
+    LaunchedEffect(Unit) {
+        refreshTrash()
+        val cleanup = PeriodicWorkRequestBuilder<TrashCleanupWorker>(1, TimeUnit.DAYS).build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            "kvisor-trash-expiry-cleanup",
+            ExistingPeriodicWorkPolicy.KEEP,
+            cleanup
+        )
+    }
 
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
