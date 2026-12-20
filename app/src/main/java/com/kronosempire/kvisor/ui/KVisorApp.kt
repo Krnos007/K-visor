@@ -519,12 +519,17 @@ fun KVisorApp(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            val dateKeyComparator = if (sortOption == GallerySort.OLDEST) {
+                                compareBy<String> { it == "Sin fecha" }.thenBy { it }
+                            } else {
+                                compareByDescending<String> { it != "Sin fecha" }.thenByDescending { it }
+                            }
                             val dayGroups = visibleImages.groupBy { image ->
-                                val timestamp = image.dateTaken.takeIf { it > 0L } ?: image.dateAdded * 1000L
+                                val timestamp = image.sortTimestamp()
                                 if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().toString() else "Sin fecha"
-                            }.toSortedMap(compareByDescending { it })
+                            }.toSortedMap(dateKeyComparator)
                             val yearGroups = dayGroups.entries.groupBy { (dayKey, _) -> if (dayKey == "Sin fecha") "Sin fecha" else dayKey.take(4) }
-                            yearGroups.toSortedMap(compareByDescending { it }).forEach { (year, yearEntries) ->
+                            yearGroups.toSortedMap(dateKeyComparator).forEach { (year, yearEntries) ->
                                 val yearImages = yearEntries.flatMap { it.value }
                                 item(span = { GridItemSpan(maxLineSpan) }, key = "year:$year") {
                                     Text(
@@ -533,7 +538,7 @@ fun KVisorApp(
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                 }
-                                yearEntries.groupBy { if (it.key == "Sin fecha") "Sin fecha" else it.key.take(7) }.toSortedMap(compareByDescending { it }).forEach { (monthKey, monthEntries) ->
+                                yearEntries.groupBy { if (it.key == "Sin fecha") "Sin fecha" else it.key.take(7) }.toSortedMap(dateKeyComparator).forEach { (monthKey, monthEntries) ->
                                     val monthImages = monthEntries.flatMap { it.value }
                                     item(span = { GridItemSpan(maxLineSpan) }, key = "month:$monthKey") {
                                         val monthDate = runCatching { java.time.YearMonth.parse(monthKey) }.getOrNull()
