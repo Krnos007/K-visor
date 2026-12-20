@@ -1007,7 +1007,10 @@ fun KVisorApp(
             initialIndex = index,
             favoriteUris = favoriteUris,
             onToggleFavorite = ::toggleFavorite,
-            onDismiss = { selectedImageIndex = null }
+            onDismiss = { selectedImageIndex = null },
+            onSaved = {
+                scope.launch { libraryImages = withContext(Dispatchers.IO) { loadImages(context) } }
+            }
         )
     }
 }
@@ -1047,7 +1050,8 @@ private fun ImageViewer(
     initialIndex: Int,
     favoriteUris: Set<String>,
     onToggleFavorite: (Uri) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
 ) {
     val context = LocalContext.current
     val ocrEngine = remember { TextRecognitionEngine() }
@@ -1057,6 +1061,7 @@ private fun ImageViewer(
     var scanning by remember(image.uri) { mutableStateOf(true) }
     var showText by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
     var exifDetails by remember(image.uri) { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     LaunchedEffect(image.uri) {
@@ -1125,8 +1130,9 @@ private fun ImageViewer(
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     Text("Cerrar", color = Color.White)
                 }
-                TextButton(onClick = { showDetails = true }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                    Text("Detalles", color = Color.White)
+                Row(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { showEditor = true }) { Text("Editar", color = Color.White) }
+                    TextButton(onClick = { showDetails = true }) { Text("Detalles", color = Color.White) }
                 }
                 Column(
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
@@ -1165,6 +1171,17 @@ private fun ImageViewer(
                 }
             }
         }
+    }
+
+    if (showEditor) {
+        ImageEditorDialog(
+            source = image.uri,
+            onDismiss = { showEditor = false },
+            onSaved = {
+                showEditor = false
+                onSaved()
+            }
+        )
     }
 
     if (showDetails) {
