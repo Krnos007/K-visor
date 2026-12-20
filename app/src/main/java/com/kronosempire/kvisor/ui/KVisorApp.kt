@@ -629,7 +629,7 @@ fun KVisorApp(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(360.dp)) {
-                        items(groups.size) { index ->
+                        columnItems(groups.size) { index ->
                             val group = groups[index]
                             val members = images.filter { it.uri.toString() in group }
                             Row(
@@ -674,7 +674,7 @@ fun KVisorApp(
             title = { Text("Comparar imágenes · ${members.size}") },
             text = {
                 androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(420.dp)) {
-                    items(members, key = { it.uri.toString() }) { member ->
+                    columnItems(members, key = { it.uri.toString() }) { member ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             AsyncImage(
                                 model = member.uri,
