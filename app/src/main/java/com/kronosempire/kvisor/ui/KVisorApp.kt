@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TextFields
@@ -315,7 +316,7 @@ private fun ImageViewer(images: List<GalleryImage>, initialIndex: Int, onDismiss
         AlertDialog(
             onDismissRequest = { showText = false },
             title = { Text("Texto reconocido") },
-            text = { Text(recognizedText.orEmpty()) },
+            text = { SelectionContainer { Text(recognizedText.orEmpty()) } },
             confirmButton = {
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
