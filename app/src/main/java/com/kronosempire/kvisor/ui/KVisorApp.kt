@@ -130,6 +130,7 @@ fun KVisorApp(
     var analysisRunning by remember { mutableStateOf(false) }
     var analysisProgress by remember { mutableStateOf(0) }
     var analysisTotal by remember { mutableStateOf(0) }
+    var analysisJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var libraryImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     var sharedImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
@@ -353,30 +354,38 @@ fun KVisorApp(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(
-                        enabled = !analysisRunning && images.isNotEmpty(),
+                        enabled = images.isNotEmpty(),
                         onClick = {
-                            analysisRunning = true
-                            analysisProgress = 0
-                            analysisTotal = images.size
-                            scope.launch {
-                                try {
-                                    val result = withContext(Dispatchers.IO) {
-                                        GalleryPhotoAnalyzer.analyze(context, images.map { it.uri }) { done, total ->
-                                            analysisProgress = done
-                                            analysisTotal = total
+                            if (analysisRunning) {
+                                analysisJob?.cancel()
+                            } else {
+                                analysisRunning = true
+                                analysisProgress = 0
+                                analysisTotal = images.size
+                                analysisJob = scope.launch {
+                                    try {
+                                        val result = withContext(Dispatchers.IO) {
+                                            GalleryPhotoAnalyzer.analyze(context, images.map { it.uri }) { done, total ->
+                                                analysisProgress = done
+                                                analysisTotal = total
+                                            }
                                         }
+                                        duplicateGroups = result.duplicateGroups
+                                        similarGroups = result.similarGroups
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } finally {
+                                        analysisRunning = false
+                                        analysisJob = null
                                     }
-                                    duplicateGroups = result.duplicateGroups
-                                    similarGroups = result.similarGroups
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } finally {
-                                    analysisRunning = false
                                 }
                             }
                         }
                     ) {
-                        Text(if (analysisRunning) "Analizando $analysisProgress / $analysisTotal…" else "Analizar duplicadas y similares")
+                        Text(
+                            if (analysisRunning) "Cancelar análisis · $analysisProgress / $analysisTotal"
+                            else "Analizar duplicadas y similares"
+                        )
                     }
                     if (analysisRunning) {
                         CircularProgressIndicator()
