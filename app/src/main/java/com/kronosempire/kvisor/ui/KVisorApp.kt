@@ -1064,8 +1064,13 @@ private fun ImageViewer(
 ) {
     val context = LocalContext.current
     val ocrEngine = remember { TextRecognitionEngine() }
+    val originalBackupStore = remember(context) { OriginalImageBackupStore(context) }
     var currentIndex by remember { mutableStateOf(initialIndex.coerceIn(images.indices)) }
     val image = images[currentIndex]
+    var hasOriginalBackup by remember(image.uri) { mutableStateOf(originalBackupStore.hasBackup(image.uri)) }
+    var showRestoreConfirm by remember { mutableStateOf(false) }
+    var restoringOriginal by remember { mutableStateOf(false) }
+    var restoreError by remember { mutableStateOf<String?>(null) }
     var recognizedText by remember(image.uri) { mutableStateOf<String?>(null) }
     var scanning by remember(image.uri) { mutableStateOf(true) }
     var showText by remember { mutableStateOf(false) }
@@ -1141,6 +1146,11 @@ private fun ImageViewer(
                 }
                 Row(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { showEditor = true }) { Text("Editar", color = Color.White) }
+                    if (hasOriginalBackup) {
+                        TextButton(onClick = { restoreError = null; showRestoreConfirm = true }) {
+                            Text("Restaurar", color = Color.White)
+                        }
+                    }
                     TextButton(onClick = { showDetails = true }) { Text("Detalles", color = Color.White) }
                 }
                 Column(
@@ -1188,7 +1198,44 @@ private fun ImageViewer(
             onDismiss = { showEditor = false },
             onSaved = {
                 showEditor = false
+                hasOriginalBackup = originalBackupStore.hasBackup(image.uri)
                 onSaved()
+            }
+        )
+    }
+
+    if (showRestoreConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!restoringOriginal) showRestoreConfirm = false },
+            title = { Text("Restaurar imagen original") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Se recuperará el archivo exacto que existía antes de la primera edición guardada. Se perderán los cambios aplicados desde entonces.")
+                    restoreError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (restoringOriginal) CircularProgressIndicator()
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !restoringOriginal, onClick = {
+                    restoringOriginal = true
+                    restoreError = null
+                    androidx.compose.runtime.rememberCoroutineScope
+                    val restoreScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+                    restoreScope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { originalBackupStore.restore(image.uri) }
+                        }
+                        restoringOriginal = false
+                        result.onSuccess {
+                            hasOriginalBackup = false
+                            showRestoreConfirm = false
+                            onSaved()
+                        }.onFailure { restoreError = it.message ?: "No se pudo restaurar el original." }
+                    }
+                }) { Text(if (restoringOriginal) "Restaurando…" else "Restaurar original") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreConfirm = false }, enabled = !restoringOriginal) { Text("Cancelar") }
             }
         )
     }
