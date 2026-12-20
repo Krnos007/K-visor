@@ -54,6 +54,8 @@ internal fun ImageEditorDialog(
     var original by remember(source) { mutableStateOf<Bitmap?>(null) }
     var preview by remember(source) { mutableStateOf<Bitmap?>(null) }
     var rotation by remember(source) { mutableStateOf(0) }
+    var straighten by remember(source) { mutableStateOf(0f) }
+    var cropRatio by remember(source) { mutableStateOf<Float?>(null) }
     var brightness by remember(source) { mutableStateOf(0f) }
     var contrast by remember(source) { mutableStateOf(1f) }
     var saturation by remember(source) { mutableStateOf(1f) }
@@ -77,10 +79,10 @@ internal fun ImageEditorDialog(
         if (original == null) error = "No se pudo abrir esta imagen para editarla."
     }
 
-    LaunchedEffect(original, rotation, brightness, contrast, saturation) {
+    LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation) {
         val bitmap = original ?: return@LaunchedEffect
         preview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, brightness, contrast, saturation)
+            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation)
         }
     }
 
@@ -98,10 +100,20 @@ internal fun ImageEditorDialog(
                     )
                     error != null -> Text(error!!)
                 }
+                Text("Recorte", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Original" to null, "1:1" to 1f, "4:5" to 0.8f, "16:9" to (16f / 9f)).forEach { (label, ratio) ->
+                        TextButton(
+                            onClick = { cropRatio = ratio },
+                            enabled = !loading && !saving
+                        ) { Text(if (cropRatio == ratio) "• $label" else label) }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("Rotación: ${rotation}°")
                     TextButton(onClick = { rotation = (rotation + 90) % 360 }, enabled = !loading && !saving) { Text("Girar 90°") }
                 }
+                EditorSlider("Enderezar", straighten, -12f..12f, { straighten = it }, !loading && !saving)
                 EditorSlider("Brillo", brightness, -0.35f..0.35f, { brightness = it }, !loading && !saving)
                 EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving)
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
@@ -118,7 +130,7 @@ internal fun ImageEditorDialog(
                     error = null
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
-                            runCatching { saveEditedCopy(context, bitmap, rotation, brightness, contrast, saturation) }
+                            runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation) }
                         }
                         saving = false
                         result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
@@ -144,15 +156,41 @@ private fun EditorSlider(
     }
 }
 
+
+private fun centerCrop(source: Bitmap, targetRatio: Float?): Bitmap {
+    if (targetRatio == null || targetRatio <= 0f) return source
+    val sourceRatio = source.width.toFloat() / source.height.toFloat()
+    val cropWidth: Int
+    val cropHeight: Int
+    if (sourceRatio > targetRatio) {
+        cropHeight = source.height
+        cropWidth = (cropHeight * targetRatio).toInt().coerceIn(1, source.width)
+    } else {
+        cropWidth = source.width
+        cropHeight = (cropWidth / targetRatio).toInt().coerceIn(1, source.height)
+    }
+    if (cropWidth == source.width && cropHeight == source.height) return source
+    val left = (source.width - cropWidth) / 2
+    val top = (source.height - cropHeight) / 2
+    return Bitmap.createBitmap(source, left, top, cropWidth, cropHeight)
+}
+
 private fun renderEditedBitmap(
     source: Bitmap,
     rotation: Int,
+    straighten: Float,
+    cropRatio: Float?,
     brightness: Float,
     contrast: Float,
     saturation: Float
 ): Bitmap {
-    val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-    val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    val cropped = centerCrop(source, cropRatio)
+    val matrix = Matrix().apply {
+        postRotate(rotation.toFloat())
+        postRotate(straighten)
+    }
+    val rotated = Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, matrix, true)
+    if (cropped !== source && !cropped.isRecycled) cropped.recycle()
     val color = ColorMatrix().apply {
         setSaturation(saturation)
         val scale = contrast
@@ -174,11 +212,13 @@ private fun saveEditedCopy(
     context: Context,
     source: Bitmap,
     rotation: Int,
+    straighten: Float,
+    cropRatio: Float?,
     brightness: Float,
     contrast: Float,
     saturation: Float
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, brightness, contrast, saturation)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation)
     val name = "K-visor_edit_${System.currentTimeMillis()}.jpg"
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
