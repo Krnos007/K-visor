@@ -7,8 +7,9 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resumeWithException
 
 /**
@@ -18,8 +19,11 @@ import kotlin.coroutines.resumeWithException
 class TextRecognitionEngine {
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun recognize(context: Context, uri: Uri): String? =
-        suspendCancellableCoroutine { continuation ->
+    suspend fun recognize(context: Context, uri: Uri): String? {
+        val input = withContext(Dispatchers.IO) {
+            InputImage.fromFilePath(context, uri)
+        }
+        return suspendCancellableCoroutine { continuation ->
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             val closed = AtomicBoolean(false)
 
@@ -30,7 +34,6 @@ class TextRecognitionEngine {
             continuation.invokeOnCancellation { closeRecognizer() }
 
             try {
-                val input = InputImage.fromFilePath(context, uri)
                 recognizer.process(input)
                     .addOnSuccessListener { result ->
                         val token = continuation.tryResume(result.text.takeIf { it.isNotBlank() })
@@ -48,4 +51,5 @@ class TextRecognitionEngine {
                 closeRecognizer()
             }
         }
+    }
 }
