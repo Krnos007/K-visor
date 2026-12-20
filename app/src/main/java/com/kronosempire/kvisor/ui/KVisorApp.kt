@@ -27,11 +27,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as columnItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,7 +70,8 @@ import kotlinx.coroutines.withContext
 
 private data class GalleryImage(
     val uri: Uri,
-    val name: String
+    val name: String,
+    val albumName: String
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,6 +91,8 @@ fun KVisorApp(
     var hasPermission by remember { mutableStateOf(hasImagePermission(context)) }
     var loading by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
+    var showAlbums by remember { mutableStateOf(false) }
+    var selectedAlbum by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var ocrMatchedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -123,7 +128,7 @@ fun KVisorApp(
     LaunchedEffect(incomingUris) {
         if (incomingUris.isNotEmpty()) {
             val newImages = incomingUris.map { uri ->
-                GalleryImage(uri, uri.lastPathSegment?.substringAfterLast('/') ?: "Imagen compartida")
+                GalleryImage(uri, uri.lastPathSegment?.substringAfterLast('/') ?: "Imagen compartida", "Compartidas")
             }
             sharedImages = (newImages + sharedImages).distinctBy { it.uri }
             selectedImageIndex = 0
@@ -142,11 +147,13 @@ fun KVisorApp(
         }
     }
 
-    val visibleImages = remember(images, searchQuery, ocrMatchedUris) {
-        if (searchQuery.isBlank()) images
-        else images.filter {
-            it.name.contains(searchQuery.trim(), ignoreCase = true) ||
-                it.uri.toString() in ocrMatchedUris
+    val albumNames = remember(images) { images.map { it.albumName }.distinct().sorted() }
+    val visibleImages = remember(images, searchQuery, ocrMatchedUris, selectedAlbum) {
+        images.filter { image ->
+            (selectedAlbum == null || image.albumName == selectedAlbum) &&
+                (searchQuery.isBlank() ||
+                    image.name.contains(searchQuery.trim(), ignoreCase = true) ||
+                    image.uri.toString() in ocrMatchedUris)
         }
     }
 
@@ -158,6 +165,9 @@ fun KVisorApp(
                         Text("K-visor", style = MaterialTheme.typography.titleLarge)
                     },
                     actions = {
+                        IconButton(onClick = { showAlbums = true }) {
+                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Álbumes")
+                        }
                         IconButton(onClick = { showSearch = true }) {
                             Icon(Icons.Outlined.Search, contentDescription = "Buscar imágenes")
                         }
@@ -201,6 +211,29 @@ fun KVisorApp(
                 }
             }
         }
+    }
+
+    if (showAlbums) {
+        AlertDialog(
+            onDismissRequest = { showAlbums = false },
+            title = { Text("Álbumes") },
+            text = {
+                Column {
+                    TextButton(onClick = { selectedAlbum = null; showAlbums = false }) {
+                        Text("Todas las imágenes · ${images.size}")
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn {
+                        columnItems(albumNames, key = { it }) { album ->
+                            val count = images.count { it.albumName == album }
+                            TextButton(onClick = { selectedAlbum = album; showAlbums = false }) {
+                                Text("$album · $count")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAlbums = false }) { Text("Cerrar") } }
+        )
     }
 
     if (showSearch) {
@@ -255,7 +288,7 @@ private fun PermissionState(modifier: Modifier = Modifier, onRequest: () -> Unit
 private fun EmptyGallery(modifier: Modifier = Modifier, isSearchResult: Boolean = false) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(
-            if (isSearchResult) "No hay imágenes con ese nombre." else "Todavía no hay imágenes para mostrar.",
+            if (isSearchResult) "No hay imágenes que coincidan con la búsqueda." else "Todavía no hay imágenes para mostrar.",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -359,7 +392,8 @@ private fun loadImages(context: Context): List<GalleryImage> {
     val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val projection = arrayOf(
         MediaStore.Images.Media._ID,
-        MediaStore.Images.Media.DISPLAY_NAME
+        MediaStore.Images.Media.DISPLAY_NAME,
+        MediaStore.Images.Media.BUCKET_DISPLAY_NAME
     )
     val images = mutableListOf<GalleryImage>()
     context.contentResolver.query(
@@ -371,11 +405,13 @@ private fun loadImages(context: Context): List<GalleryImage> {
     )?.use { cursor ->
         val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
         val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+        val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
         while (cursor.moveToNext()) {
             val id = cursor.getLong(idColumn)
             images += GalleryImage(
                 uri = ContentUris.withAppendedId(collection, id),
-                name = cursor.getString(nameColumn).orEmpty()
+                name = cursor.getString(nameColumn).orEmpty(),
+                albumName = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Sin álbum"
             )
         }
     }
