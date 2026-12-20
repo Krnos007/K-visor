@@ -29,6 +29,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.item
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.items as columnItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +78,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private data class GalleryImage(
     val uri: Uri,
@@ -85,8 +92,11 @@ private data class GalleryImage(
     val size: Long = 0L,
     val width: Int = 0,
     val height: Int = 0,
-    val dateTaken: Long = 0L
+    val dateTaken: Long = 0L,
+    val dateAdded: Long = 0L
 )
+
+private enum class GalleryLayout { GRID, PINTEREST }
 
 private enum class SmartCollection(val title: String) {
     ALL("Todas las imágenes"),
@@ -125,6 +135,9 @@ fun KVisorApp(
     }
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var selectedSmartCollection by remember { mutableStateOf(SmartCollection.ALL) }
+    var galleryLayout by remember { mutableStateOf(GalleryLayout.GRID) }
+    val boardPrefs = remember { context.getSharedPreferences("kvisor_board", Context.MODE_PRIVATE) }
+    var boardUris by remember { mutableStateOf(boardPrefs.getStringSet("saved", emptySet()).orEmpty().toSet()) }
     var duplicateGroups by remember { mutableStateOf<List<Set<String>>>(emptyList()) }
     var similarGroups by remember { mutableStateOf<List<Set<String>>>(emptyList()) }
     val duplicateUris = remember(duplicateGroups) { duplicateGroups.flatten().toSet() }
@@ -146,6 +159,13 @@ fun KVisorApp(
     var showAlbums by remember { mutableStateOf(false) }
     var selectedAlbum by remember { mutableStateOf<String?>(null) }
     var selectedUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
+
+    fun toggleBoard(uri: Uri) {
+        val key = uri.toString()
+        val updated = if (key in boardUris) boardUris - key else boardUris + key
+        boardUris = updated
+        boardPrefs.edit().putStringSet("saved", updated.toSet()).apply()
+    }
 
     fun toggleFavorite(uri: Uri) {
         val key = uri.toString()
@@ -212,7 +232,7 @@ fun KVisorApp(
     val albumNames = remember(images) { images.map { it.albumName }.distinct().sorted() }
     val visibleImages = remember(
         images, searchQuery, ocrMatchedUris, selectedAlbum, showFavoritesOnly,
-        favoriteUris, selectedSmartCollection, duplicateUris, similarUris
+        favoriteUris, selectedSmartCollection, duplicateUris, similarUris, galleryLayout, boardUris
     ) {
         images.filter { image ->
             val uri = image.uri.toString()
@@ -225,6 +245,7 @@ fun KVisorApp(
                 SmartCollection.SIMILAR -> uri in similarUris
             }
             collectionMatch &&
+                (galleryLayout != GalleryLayout.PINTEREST || uri in boardUris) &&
                 (!showFavoritesOnly || uri in favoriteUris) &&
                 (selectedAlbum == null || image.albumName == selectedAlbum) &&
                 (searchQuery.isBlank() ||
@@ -239,7 +260,7 @@ fun KVisorApp(
                 TopAppBar(
                     title = {
                         Text(
-                            if (selectedUris.isEmpty()) "K-visor" else "${selectedUris.size} seleccionadas",
+                            if (selectedUris.isNotEmpty()) "${selectedUris.size} seleccionadas" else if (galleryLayout == GalleryLayout.PINTEREST) "Mi tablero" else "K-visor",
                             style = MaterialTheme.typography.titleLarge
                         )
                     },
@@ -266,6 +287,14 @@ fun KVisorApp(
                                 Icon(Icons.Outlined.Share, contentDescription = "Compartir selección")
                             }
                         } else {
+                            IconButton(onClick = {
+                                galleryLayout = if (galleryLayout == GalleryLayout.GRID) GalleryLayout.PINTEREST else GalleryLayout.GRID
+                                selectedSmartCollection = SmartCollection.ALL
+                                selectedAlbum = null
+                                showFavoritesOnly = false
+                            }) {
+                                Icon(Icons.Outlined.ViewQuilt, contentDescription = if (galleryLayout == GalleryLayout.GRID) "Abrir tablero visual" else "Volver a galería")
+                            }
                             IconButton(onClick = { showAlbums = true }) {
                             Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Álbumes")
                         }
@@ -293,50 +322,66 @@ fun KVisorApp(
                     isSearchResult = searchQuery.isNotBlank()
                 )
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 112.dp),
+                    columns = if (galleryLayout == GalleryLayout.PINTEREST) GridCells.Fixed(2) else GridCells.Adaptive(minSize = 112.dp),
                     modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    contentPadding = PaddingValues(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (galleryLayout == GalleryLayout.PINTEREST) 10.dp else 4.dp)
                 ) {
-                    items(visibleImages, key = { it.uri.toString() }) { image ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(142.dp)
-                                .combinedClickable(
-                                    onClick = {
-                                        if (selectedUris.isNotEmpty()) {
-                                            selectedUris = if (image.uri in selectedUris) selectedUris - image.uri
-                                            else selectedUris + image.uri
-                                        } else {
-                                            selectedImageIndex = images.indexOf(image)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        selectedUris = selectedUris + image.uri
-                                    }
-                                )
-                        ) {
-                            AsyncImage(
-                                model = image.uri,
-                                contentDescription = image.name,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                            )
-                            if (image.uri in selectedUris) {
-                                Surface(
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(7.dp),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary
-                                ) {
+                    if (galleryLayout == GalleryLayout.GRID) {
+                        val dayGroups = visibleImages.groupBy { image ->
+                            val timestamp = image.dateTaken.takeIf { it > 0L } ?: image.dateAdded * 1000L
+                            if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().toString() else "Sin fecha"
+                        }.toSortedMap(compareByDescending { it })
+                        dayGroups.forEach { (dayKey, dayImages) ->
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "date:$dayKey") {
+                                val date = runCatching { java.time.LocalDate.parse(dayKey) }.getOrNull()
+                                val label = date?.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: dayKey
+                                val cameraCount = dayImages.count { it.isCameraPhoto() }
+                                val screenshotCount = dayImages.count { it.isScreenshot() }
+                                val favoriteCount = dayImages.count { it.uri.toString() in favoriteUris }
+                                val otherCount = dayImages.size - cameraCount - screenshotCount
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+                                    Text(label, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "✓",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        color = MaterialTheme.colorScheme.onPrimary
+                                        "${dayImages.size} imágenes  ·  Cámara $cameraCount  ·  Capturas $screenshotCount  ·  Favoritos $favoriteCount  ·  Otras $otherCount",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
+                            items(dayImages, key = { it.uri.toString() }) { image ->
+                                GalleryTile(
+                                    image = image,
+                                    selected = image.uri in selectedUris,
+                                    onClick = {
+                                        if (selectedUris.isNotEmpty()) selectedUris = if (image.uri in selectedUris) selectedUris - image.uri else selectedUris + image.uri
+                                        else selectedImageIndex = images.indexOf(image)
+                                    },
+                                    onLongClick = { selectedUris = selectedUris + image.uri },
+                                    isPinned = image.uri.toString() in boardUris,
+                                    onTogglePin = { toggleBoard(image.uri) }
+                                )
+                            }
+                        }
+                    } else {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                "Tablero visual · Guarda aquí tus imágenes favoritas e ideas",
+                                modifier = Modifier.padding(10.dp),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                        items(visibleImages, key = { it.uri.toString() }) { image ->
+                            GalleryTile(
+                                image = image,
+                                selected = image.uri in selectedUris,
+                                onClick = { selectedImageIndex = images.indexOf(image) },
+                                onLongClick = { selectedUris = selectedUris + image.uri },
+                                isPinned = true,
+                                onTogglePin = { toggleBoard(image.uri) },
+                                tall = (image.uri.toString().hashCode() and 1) == 0
+                            )
                         }
                     }
                 }
@@ -614,6 +659,35 @@ private fun hasImagePermission(context: Context): Boolean = when {
         context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 }
 
+
+@Composable
+private fun GalleryTile(
+    image: GalleryImage,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    isPinned: Boolean,
+    onTogglePin: () -> Unit,
+    tall: Boolean = false
+) {
+    Box(
+        modifier = Modifier.fillMaxWidth().height(if (tall) 224.dp else 150.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        AsyncImage(model = image.uri, contentDescription = image.name, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        if (selected) {
+            Surface(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                Text("✓", modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), color = MaterialTheme.colorScheme.onPrimary)
+            }
+        }
+        Surface(modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = CircleShape, color = Color(0x99000000)) {
+            IconButton(onClick = onTogglePin, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.Outlined.Star, contentDescription = if (isPinned) "Quitar del tablero" else "Guardar en tablero", tint = if (isPinned) Color(0xFFFFD54F) else Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
 private fun loadImages(context: Context): List<GalleryImage> {
     val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val projection = buildList {
@@ -625,6 +699,7 @@ private fun loadImages(context: Context): List<GalleryImage> {
         add(MediaStore.Images.Media.WIDTH)
         add(MediaStore.Images.Media.HEIGHT)
         add(MediaStore.Images.Media.DATE_TAKEN)
+        add(MediaStore.Images.Media.DATE_ADDED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Images.Media.RELATIVE_PATH)
     }.toTypedArray()
     val images = mutableListOf<GalleryImage>()
@@ -643,6 +718,7 @@ private fun loadImages(context: Context): List<GalleryImage> {
         val widthColumn = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
         val heightColumn = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
         val dateColumn = cursor.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+        val addedColumn = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
         val pathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
         } else -1
@@ -657,7 +733,8 @@ private fun loadImages(context: Context): List<GalleryImage> {
                 size = if (sizeColumn >= 0) cursor.getLong(sizeColumn) else 0L,
                 width = if (widthColumn >= 0) cursor.getInt(widthColumn) else 0,
                 height = if (heightColumn >= 0) cursor.getInt(heightColumn) else 0,
-                dateTaken = if (dateColumn >= 0) cursor.getLong(dateColumn) else 0L
+                dateTaken = if (dateColumn >= 0) cursor.getLong(dateColumn) else 0L,
+                dateAdded = if (addedColumn >= 0) cursor.getLong(addedColumn) else 0L
             )
         }
     }
