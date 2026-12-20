@@ -157,6 +157,18 @@ fun KVisorApp(
     var boardUris by remember { mutableStateOf(boardPrefs.getStringSet("saved", emptySet()).orEmpty().toSet()) }
     var duplicateGroups by remember { mutableStateOf<List<Set<String>>>(emptyList()) }
     var similarGroups by remember { mutableStateOf<List<Set<String>>>(emptyList()) }
+    var showGroupBrowser by remember { mutableStateOf(false) }
+    var selectedReviewGroup by remember { mutableStateOf<Set<String>?>(null) }
+    val reviewPrefs = remember { context.getSharedPreferences("kvisor_review", Context.MODE_PRIVATE) }
+    var keepForReview by remember {
+        mutableStateOf(reviewPrefs.getStringSet("keep", emptySet()).orEmpty().toSet())
+    }
+    var reviewGroupType by remember { mutableStateOf(SmartCollection.DUPLICATES) }
+    fun markToKeep(uri: String) {
+        val updated = keepForReview + uri
+        keepForReview = updated
+        reviewPrefs.edit().putStringSet("keep", updated.toSet()).apply()
+    }
     val duplicateUris = remember(duplicateGroups) { duplicateGroups.flatten().toSet() }
     val similarUris = remember(similarGroups) { similarGroups.flatten().toSet() }
     var analysisRunning by remember { mutableStateOf(false) }
@@ -572,6 +584,10 @@ fun KVisorApp(
                                 selectedAlbum = null
                                 showFavoritesOnly = false
                                 showAlbums = false
+                                if (collection == SmartCollection.DUPLICATES || collection == SmartCollection.SIMILAR) {
+                                    reviewGroupType = collection
+                                    showGroupBrowser = true
+                                }
                             }) {
                                 Text(
                                     when (collection) {
@@ -599,6 +615,99 @@ fun KVisorApp(
         )
     }
 
+
+    if (showGroupBrowser) {
+        val groups = if (reviewGroupType == SmartCollection.DUPLICATES) duplicateGroups else similarGroups
+        AlertDialog(
+            onDismissRequest = { showGroupBrowser = false },
+            title = { Text(if (reviewGroupType == SmartCollection.DUPLICATES) "Grupos duplicados · ${groups.size}" else "Grupos similares · ${groups.size}") },
+            text = {
+                Column {
+                    Text(
+                        "Abre un grupo para comparar sus imágenes. K-visor no elimina ni reemplaza archivos automáticamente.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(360.dp)) {
+                        items(groups.size) { index ->
+                            val group = groups[index]
+                            val members = images.filter { it.uri.toString() in group }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { selectedReviewGroup = group },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                members.take(3).forEach { member ->
+                                    AsyncImage(
+                                        model = member.uri,
+                                        contentDescription = member.name,
+                                        modifier = Modifier.padding(4.dp).size(58.dp),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                    )
+                                }
+                                Column(Modifier.weight(1f).padding(8.dp)) {
+                                    Text("Grupo ${index + 1} · ${members.size} imágenes")
+                                    Text(
+                                        members.firstOrNull()?.name ?: "Imágenes no disponibles",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                TextButton(onClick = { selectedReviewGroup = group }) { Text("Comparar") }
+                            }
+                        }
+                        if (groups.isEmpty()) item {
+                            Text("Aún no hay grupos. Ejecuta primero el análisis de duplicadas y similares.")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showGroupBrowser = false }) { Text("Cerrar") }
+            }
+        )
+    }
+
+    selectedReviewGroup?.let { group ->
+        val members = images.filter { it.uri.toString() in group }
+        AlertDialog(
+            onDismissRequest = { selectedReviewGroup = null },
+            title = { Text("Comparar imágenes · ${members.size}") },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(420.dp)) {
+                    items(members, key = { it.uri.toString() }) { member ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            AsyncImage(
+                                model = member.uri,
+                                contentDescription = member.name,
+                                modifier = Modifier.fillMaxWidth().height(190.dp),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                            )
+                            Text(member.name, style = MaterialTheme.typography.bodyMedium)
+                            val timestamp = member.dateTaken.takeIf { it > 0L } ?: member.dateAdded * 1000L
+                            Text(
+                                if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault())
+                                    .format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", Locale("es")))
+                                else "Fecha no disponible",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (member.size > 0L) Text(
+                                "${"%.1f".format(member.size / 1_048_576f)} MB · ${member.width} × ${member.height}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(
+                                enabled = member.uri.toString() !in keepForReview,
+                                onClick = { markToKeep(member.uri.toString()) }
+                            ) {
+                                Text(if (member.uri.toString() in keepForReview) "Marcada para conservar" else "Marcar para conservar")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedReviewGroup = null }) { Text("Listo") } }
+        )
+    }
 
     if (showPinSetup) {
         AlertDialog(
