@@ -48,6 +48,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -152,6 +154,9 @@ internal fun ImageEditorDialog(
     var rotation by remember(source) { mutableStateOf(0) }
     var straighten by remember(source) { mutableStateOf(0f) }
     var cropRatio by remember(source) { mutableStateOf<Float?>(null) }
+    var cropBounds by remember(source) { mutableStateOf<Rect?>(null) }
+    var cropMode by remember(source) { mutableStateOf(false) }
+    var cropDragBase by remember(source) { mutableStateOf<Rect?>(null) }
     var brightness by remember(source) { mutableStateOf(0f) }
     var contrast by remember(source) { mutableStateOf(1f) }
     var saturation by remember(source) { mutableStateOf(1f) }
@@ -273,7 +278,7 @@ internal fun ImageEditorDialog(
                         Image(bitmap = displayedBitmap.asImageBitmap(), contentDescription = if (showOriginalPreview) "Imagen original" else "Vista previa de la edición", modifier = Modifier.fillMaxWidth().height(220.dp))
                         Canvas(
                             modifier = Modifier.fillMaxWidth().height(220.dp).then(
-                                if (!showOriginalPreview && drawingMode && !loading && !saving) Modifier.pointerInput(drawingMode, eraserMode, brushColor, brushWidth) {
+                                if (!showOriginalPreview && !loading && !saving && (drawingMode || cropMode)) Modifier.pointerInput(drawingMode, eraserMode, cropMode, brushColor, brushWidth, cropBounds) {
                                     val image = preview ?: return@pointerInput
                                     val fitScale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
                                     val fitWidth = image.width * fitScale
@@ -283,7 +288,26 @@ internal fun ImageEditorDialog(
                                     fun normalized(point: Offset): Pair<Float, Float> =
                                         ((point.x - offsetX) / fitWidth).coerceIn(0f, 1f) to
                                             ((point.y - offsetY) / fitHeight).coerceIn(0f, 1f)
-                                    detectDragGestures(
+                                    if (cropMode) {
+                                        detectDragGestures(
+                                            onDragStart = { point -> cropDragBase = cropBounds ?: Rect(0f, 0f, 1f, 1f); activeEraserPoints = listOf(normalized(point)) },
+                                            onDrag = { change, _ -> change.consume(); activeEraserPoints = activeEraserPoints + normalized(change.position) },
+                                            onDragEnd = {
+                                                val points = activeEraserPoints
+                                                val base = cropDragBase ?: Rect(0f, 0f, 1f, 1f)
+                                                if (points.size > 1) {
+                                                    val left = points.minOf { it.first }.coerceIn(0f, 0.98f)
+                                                    val top = points.minOf { it.second }.coerceIn(0f, 0.98f)
+                                                    val right = points.maxOf { it.first }.coerceIn(left + 0.02f, 1f)
+                                                    val bottom = points.maxOf { it.second }.coerceIn(top + 0.02f, 1f)
+                                                    cropBounds = Rect(base.left + left * base.width, base.top + top * base.height, base.left + right * base.width, base.top + bottom * base.height)
+                                                    cropRatio = null
+                                                }
+                                                activeEraserPoints = emptyList(); cropDragBase = null; cropMode = false
+                                            },
+                                            onDragCancel = { activeEraserPoints = emptyList(); cropDragBase = null }
+                                        )
+                                    } else detectDragGestures(
                                         onDragStart = { point ->
                                             if (eraserMode) {
                                                 activeEraserPoints = listOf(normalized(point))
@@ -335,6 +359,11 @@ internal fun ImageEditorDialog(
                                 val offsetX = (size.width - fitWidth) / 2f
                                 val offsetY = (size.height - fitHeight) / 2f
                                 if (!showOriginalPreview) {
+                                    if (cropMode && activeEraserPoints.isNotEmpty()) {
+                                        val left = activeEraserPoints.minOf { it.first }; val top = activeEraserPoints.minOf { it.second }
+                                        val right = activeEraserPoints.maxOf { it.first }; val bottom = activeEraserPoints.maxOf { it.second }
+                                        drawRect(androidx.compose.ui.graphics.Color.White, Offset(offsetX + left * fitWidth, offsetY + top * fitHeight), androidx.compose.ui.geometry.Size((right-left)*fitWidth, (bottom-top)*fitHeight), style = Stroke(width = 2.dp.toPx()))
+                                    }
                                     (strokes + listOfNotNull(activeStroke)).forEach { stroke ->
                                         stroke.points.zipWithNext().forEach { (start, end) ->
                                             drawLine(androidx.compose.ui.graphics.Color(stroke.color), Offset(offsetX + start.first * fitWidth, offsetY + start.second * fitHeight), Offset(offsetX + end.first * fitWidth, offsetY + end.second * fitHeight), stroke.width * minOf(fitWidth, fitHeight), cap = androidx.compose.ui.graphics.StrokeCap.Round)
@@ -358,9 +387,14 @@ internal fun ImageEditorDialog(
                 }
                 Text("Recorte", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { cropMode = !cropMode; drawingMode = false; eraserMode = false }, enabled = !loading && !saving && rotation == 0 && straighten == 0f && cropRatio == null) { Text(if (cropMode) "Arrastra sobre la imagen…" else "Recorte libre") }
+                    TextButton(onClick = { cropBounds = null; cropRatio = null; cropMode = false }, enabled = !loading && !saving && (cropBounds != null || cropRatio != null)) { Text("Restablecer") }
+                }
+                if (cropMode) Text("Arrastra el dedo para marcar el área que deseas conservar.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf("Original" to null, "1:1" to 1f, "4:5" to 0.8f, "16:9" to (16f / 9f)).forEach { (label, ratio) ->
                         TextButton(
-                            onClick = { cropRatio = ratio },
+                            onClick = { cropRatio = ratio; cropBounds = null; cropMode = false },
                             enabled = !loading && !saving
                         ) { Text(if (cropRatio == ratio) "• $label" else label) }
                     }
@@ -484,6 +518,7 @@ private fun renderEditedBitmap(
     rotation: Int,
     straighten: Float,
     cropRatio: Float?,
+    cropBounds: Rect?,
     brightness: Float,
     contrast: Float,
     saturation: Float,
@@ -494,7 +529,9 @@ private fun renderEditedBitmap(
     overlayColor: Int,
     strokes: List<EditorStroke>
 ): Bitmap {
-    val cropped = centerCrop(source, cropRatio)
+    val bounded = cropToBounds(source, cropBounds)
+    val cropped = centerCrop(bounded, cropRatio)
+    if (bounded !== source && bounded !== cropped && !bounded.isRecycled) bounded.recycle()
     val matrix = Matrix().apply {
         postRotate(rotation.toFloat())
         postRotate(straighten)
