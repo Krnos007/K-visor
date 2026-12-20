@@ -14,7 +14,8 @@ K-visor es una aplicación Android nativa construida con Kotlin y Jetpack Compos
 ## Funciones implementadas
 - Galería local mediante MediaStore, con cuadrícula adaptable y visor a pantalla completa.
 - Abrir imágenes compartidas desde otras aplicaciones y recibir una o varias imágenes.
-- Navegación por gestos, detalles locales de imagen y lectura de metadatos EXIF disponibles (cámara, lente, exposición, ISO y GPS).\n- OCR contextual con ML Kit.
+- Navegación por gestos, detalles locales de imagen y lectura de metadatos EXIF disponibles (cámara, lente, exposición, ISO y GPS).
+- OCR contextual con ML Kit.
 - Índice local cifrado de texto OCR para búsquedas posteriores.
 - Álbumes por carpeta, favoritos persistentes y selección múltiple para compartir.
 - Colecciones inteligentes para capturas, imágenes de cámara, duplicadas exactas y fotos similares.
