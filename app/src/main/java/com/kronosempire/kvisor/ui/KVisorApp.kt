@@ -978,6 +978,35 @@ private fun ImageViewer(
     var recognizedText by remember(image.uri) { mutableStateOf<String?>(null) }
     var scanning by remember(image.uri) { mutableStateOf(true) }
     var showText by remember { mutableStateOf(false) }
+    var showDetails by remember { mutableStateOf(false) }
+    var exifDetails by remember(image.uri) { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    LaunchedEffect(image.uri) {
+        exifDetails = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(image.uri)?.use { stream ->
+                    val exif = androidx.exifinterface.media.ExifInterface(stream)
+                    buildMap {
+                        fun addTag(label: String, tag: String) {
+                            exif.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let { put(label, it) }
+                        }
+                        addTag("Fabricante", androidx.exifinterface.media.ExifInterface.TAG_MAKE)
+                        addTag("Modelo", androidx.exifinterface.media.ExifInterface.TAG_MODEL)
+                        addTag("Lente", androidx.exifinterface.media.ExifInterface.TAG_LENS_MODEL)
+                        addTag("Apertura", androidx.exifinterface.media.ExifInterface.TAG_F_NUMBER)
+                        addTag("Exposición", androidx.exifinterface.media.ExifInterface.TAG_EXPOSURE_TIME)
+                        addTag("ISO", androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
+                        addTag("Distancia focal", androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH)
+                        addTag("Flash", androidx.exifinterface.media.ExifInterface.TAG_FLASH)
+                        val coordinates = FloatArray(2)
+                        if (exif.latLong?.let { coordinates[0] = it[0]; coordinates[1] = it[1]; true } == true) {
+                            put("Coordenadas GPS", String.format(Locale.US, "%.5f, %.5f", coordinates[0], coordinates[1]))
+                        }
+                    }
+                }.orEmpty()
+            }.getOrDefault(emptyMap())
+        }
+    }
     var showControls by remember { mutableStateOf(true) }
     var horizontalDrag by remember { mutableStateOf(0f) }
 
@@ -1019,6 +1048,9 @@ private fun ImageViewer(
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     Text("Cerrar", color = Color.White)
                 }
+                TextButton(onClick = { showDetails = true }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    Text("Detalles", color = Color.White)
+                }
                 Column(
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1056,6 +1088,38 @@ private fun ImageViewer(
                 }
             }
         }
+    }
+
+    if (showDetails) {
+        val timestamp = image.dateTaken.takeIf { it > 0L } ?: image.dateAdded * 1000L
+        val dateText = if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("d MMMM yyyy · HH:mm", Locale("es"))) else "No disponible"
+        val details = buildList {
+            add("Nombre" to image.name)
+            add("Fecha" to dateText)
+            add("Álbum" to image.albumName)
+            add("Formato" to (image.mimeType.ifBlank { "No disponible" }))
+            if (image.width > 0 && image.height > 0) add("Dimensiones" to "${image.width} × ${image.height} px")
+            if (image.size > 0) add("Tamaño" to String.format(Locale.getDefault(), "%.2f MB", image.size / 1048576.0))
+            if (image.relativePath.isNotBlank()) add("Ubicación del archivo" to image.relativePath)
+            exifDetails.forEach { (key, value) -> add(key to value) }
+        }
+        AlertDialog(
+            onDismissRequest = { showDetails = false },
+            title = { Text("Detalles de la imagen") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    details.forEach { (label, value) ->
+                        Column {
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            SelectionContainer { Text(value, style = MaterialTheme.typography.bodyMedium) }
+                        }
+                    }
+                    if (exifDetails.isEmpty()) Text("No hay más datos EXIF disponibles.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDetails = false }) { Text("Cerrar") } }
+        )
     }
 
     if (showText && !recognizedText.isNullOrBlank()) {
