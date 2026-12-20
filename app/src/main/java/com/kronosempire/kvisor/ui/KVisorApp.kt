@@ -186,7 +186,7 @@ fun KVisorApp(
         scope.launch {
             val entries = withContext(Dispatchers.IO) { trashStore.purgeExpired(); trashStore.list() }
             trashEntries = entries
-            trashedUris = entries.filter { it.sourceDeleted }.map { it.originalUri }.toSet()
+            trashedUris = entries.map { it.originalUri }.toSet()
         }
     }
 
@@ -701,7 +701,27 @@ fun KVisorApp(
                                         Text(entry.displayName, style = MaterialTheme.typography.bodyMedium)
                                         val hours = (entry.remainingMillis / 3_600_000L).coerceAtLeast(0L)
                                         Text("Quedan ${hours / 24} días y ${hours % 24} horas · vence ${java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(java.util.Date(entry.expiresAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (!entry.sourceDeleted) Text("El original aún existe en el dispositivo; la copia de seguridad está protegida", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        if (!entry.sourceDeleted) {
+                                            Text("El original aún existe en el dispositivo; la copia de seguridad está protegida", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                            TextButton(onClick = {
+                                                val original = Uri.parse(entry.originalUri)
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                                    runCatching {
+                                                        pendingDeleteUris = listOf(original)
+                                                        val request = MediaStore.createDeleteRequest(context.contentResolver, listOf(original))
+                                                        deleteRequestLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                                                    }.onFailure { trashMessage = "No se pudo solicitar el borrado: ${it.message}" }
+                                                } else {
+                                                    scope.launch {
+                                                        val deleted = withContext(Dispatchers.IO) { runCatching { context.contentResolver.delete(original, null, null) > 0 }.getOrDefault(false) }
+                                                        if (deleted) withContext(Dispatchers.IO) { trashStore.markSourceDeleted(original) }
+                                                        trashMessage = if (deleted) "Original eliminado" else "Android no autorizó eliminar el original en esta versión"
+                                                        refreshTrash()
+                                                        libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
+                                                    }
+                                                }
+                                            }) { Text("Solicitar eliminación del original") }
+                                        }
                                         Row {
                                             TextButton(onClick = {
                                                 scope.launch {
