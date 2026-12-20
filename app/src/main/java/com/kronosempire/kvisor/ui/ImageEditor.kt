@@ -195,7 +195,7 @@ internal fun ImageEditorDialog(
         error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) }
+                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) }
             }
             saving = false
             result.onSuccess { onSaved(source) }
@@ -254,7 +254,7 @@ internal fun ImageEditorDialog(
     LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) {
         val bitmap = original ?: return@LaunchedEffect
         val nextPreview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList())
+            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList())
         }
         val previousPreview = preview
         preview = nextPreview
@@ -467,7 +467,7 @@ internal fun ImageEditorDialog(
                         error = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) }
+                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) }
                             }
                             saving = false
                             result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
@@ -494,6 +494,16 @@ private fun EditorSlider(
     }
 }
 
+
+private fun cropToBounds(source: Bitmap, bounds: Rect?): Bitmap {
+    if (bounds == null) return source
+    val left = (bounds.left * source.width).toInt().coerceIn(0, source.width - 1)
+    val top = (bounds.top * source.height).toInt().coerceIn(0, source.height - 1)
+    val right = (bounds.right * source.width).toInt().coerceIn(left + 1, source.width)
+    val bottom = (bounds.bottom * source.height).toInt().coerceIn(top + 1, source.height)
+    if (left == 0 && top == 0 && right == source.width && bottom == source.height) return source
+    return Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+}
 
 private fun centerCrop(source: Bitmap, targetRatio: Float?): Bitmap {
     if (targetRatio == null || targetRatio <= 0f) return source
@@ -599,6 +609,7 @@ private fun saveEditedOverOriginal(
     rotation: Int,
     straighten: Float,
     cropRatio: Float?,
+    cropBounds: Rect?,
     brightness: Float,
     contrast: Float,
     saturation: Float,
@@ -609,7 +620,7 @@ private fun saveEditedOverOriginal(
     overlayColor: Int,
     strokes: List<EditorStroke>
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes)
     try {
         // Preserve the exact source bytes before attempting any overwrite.
         OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
@@ -646,6 +657,7 @@ private fun saveEditedCopy(
     rotation: Int,
     straighten: Float,
     cropRatio: Float?,
+    cropBounds: Rect?,
     brightness: Float,
     contrast: Float,
     saturation: Float,
