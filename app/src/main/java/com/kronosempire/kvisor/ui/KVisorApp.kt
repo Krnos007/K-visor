@@ -13,6 +13,9 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -520,6 +523,12 @@ fun KVisorApp(
                         var showDateIndicator by remember { mutableStateOf(false) }
                         val firstVisibleIndex = timelineGridState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
                         val activeTimelineImage = sortedVisibleImages.getOrNull(firstVisibleIndex)
+                        val timelineGroups = remember(sortedVisibleImages) {
+                            sortedVisibleImages.groupBy { image ->
+                                val timestamp = image.sortTimestamp()
+                                if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().toString() else "Sin fecha"
+                            }
+                        }
 
                         LaunchedEffect(timelineGridState.isScrollInProgress, firstVisibleIndex) {
                             if (timelineGridState.isScrollInProgress) {
@@ -555,21 +564,20 @@ fun KVisorApp(
                                 }
                             }
 
-                            if (showDateIndicator && activeTimelineImage != null) {
-                                val timestamp = activeTimelineImage.sortTimestamp()
+                            AnimatedVisibility(
+                                visible = showDateIndicator && activeTimelineImage != null,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
+                            ) {
+                                val timestamp = activeTimelineImage?.sortTimestamp() ?: 0L
                                 val date = if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate() else null
-                                val dayImages = if (date != null) {
-                                    sortedVisibleImages.filter { candidate ->
-                                        val candidateTimestamp = candidate.sortTimestamp()
-                                        candidateTimestamp > 0L &&
-                                            Instant.ofEpochMilli(candidateTimestamp).atZone(ZoneId.systemDefault()).toLocalDate() == date
-                                    }
-                                } else sortedVisibleImages.filter { it.sortTimestamp() <= 0L }
+                                val dayKey = date?.toString() ?: "Sin fecha"
+                                val dayImages = timelineGroups[dayKey].orEmpty()
                                 val cameraCount = dayImages.count { it.isCameraPhoto() }
                                 val screenshotCount = dayImages.count { it.isScreenshot() }
                                 val otherCount = dayImages.size - cameraCount - screenshotCount
                                 Surface(
-                                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
                                     shape = RoundedCornerShape(18.dp),
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                                     tonalElevation = 6.dp,
