@@ -110,8 +110,8 @@ fun KVisorApp(
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
             loading = true
-            val libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
-            libraryImages = libraryImages
+            val loadedImages = withContext(Dispatchers.IO) { loadImages(context) }
+            libraryImages = loadedImages
             loading = false
         } else {
             libraryImages = emptyList()
