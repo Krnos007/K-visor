@@ -139,6 +139,17 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
     fun restore(id: String): Uri {
         val entry = get(id) ?: throw IllegalArgumentException("La imagen ya no está en la papelera")
         if (entry.expiresAt <= System.currentTimeMillis()) throw IllegalStateException("El plazo de restauración ha vencido")
+        if (!entry.sourceDeleted) {
+            val original = Uri.parse(entry.originalUri)
+            val stillExists = runCatching {
+                app.contentResolver.query(original, arrayOf(MediaStore.Images.Media._ID), null, null, null)
+                    ?.use { it.moveToFirst() } == true
+            }.getOrDefault(false)
+            if (stillExists) {
+                removeEntry(entry)
+                return original
+            }
+        }
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, entry.displayName)
             put(MediaStore.Images.Media.MIME_TYPE, entry.mimeType)
