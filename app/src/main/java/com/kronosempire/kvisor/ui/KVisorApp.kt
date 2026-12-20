@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +55,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +77,9 @@ import coil3.compose.AsyncImage
 import com.kronosempire.kvisor.ocr.OcrTextStore
 import com.kronosempire.kvisor.ocr.TextRecognitionEngine
 import com.kronosempire.kvisor.gallery.GalleryPhotoAnalyzer
+import com.kronosempire.kvisor.trash.TrashStore
+import com.kronosempire.kvisor.trash.TrashEntry
+import com.kronosempire.kvisor.trash.TrashPinSecurity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -128,6 +136,8 @@ fun KVisorApp(
 ) {
     val context = LocalContext.current
     val ocrTextStore = remember { OcrTextStore(context.applicationContext) }
+    val trashStore = remember { TrashStore.get(context.applicationContext) }
+    val trashPin = remember { TrashPinSecurity(context.applicationContext) }
     val favoritesPrefs = remember { context.getSharedPreferences("kvisor_gallery", Context.MODE_PRIVATE) }
     var favoriteUris by remember {
         mutableStateOf(favoritesPrefs.getStringSet("favorites", emptySet()).orEmpty().toSet())
@@ -158,6 +168,42 @@ fun KVisorApp(
     var showAlbums by remember { mutableStateOf(false) }
     var selectedAlbum by remember { mutableStateOf<String?>(null) }
     var selectedUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
+    var trashEntries by remember { mutableStateOf<List<TrashEntry>>(emptyList()) }
+    var trashedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showTrash by remember { mutableStateOf(false) }
+    var showPinSetup by remember { mutableStateOf(false) }
+    var showPinEntry by remember { mutableStateOf(false) }
+    var showTrashConfirm by remember { mutableStateOf(false) }
+    var pinDraft by remember { mutableStateOf("") }
+    var pinConfirm by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf("") }
+    var trashMessage by remember { mutableStateOf("") }
+
+    fun refreshTrash() {
+        scope.launch {
+            val entries = withContext(Dispatchers.IO) { trashStore.purgeExpired(); trashStore.list() }
+            trashEntries = entries
+            trashedUris = entries.map { it.originalUri }.toSet()
+        }
+    }
+
+    fun unlockTrash() {
+        if (!trashPin.hasPin()) {
+            pinDraft = ""; pinConfirm = ""; pinError = ""; showPinSetup = true
+            return
+        }
+        val activity = context as? FragmentActivity
+        val available = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        if (activity == null || !available) { showPinEntry = true; return }
+        val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(context), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { showTrash = true; refreshTrash() }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { showPinEntry = true }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle("Papelera protegida")
+            .setSubtitle("Confirma tu identidad para continuar").setNegativeButtonText("Usar PIN")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).build()
+        prompt.authenticate(info)
+    }
 
     fun toggleBoard(uri: Uri) {
         val key = uri.toString()
@@ -192,6 +238,8 @@ fun KVisorApp(
         }
         permissionLauncher.launch(permissions)
     }
+
+    LaunchedEffect(Unit) { refreshTrash() }
 
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
@@ -230,7 +278,7 @@ fun KVisorApp(
 
     val albumNames = remember(images) { images.map { it.albumName }.distinct().sorted() }
     val visibleImages = remember(
-        images, searchQuery, ocrMatchedUris, selectedAlbum, showFavoritesOnly,
+        images, searchQuery, ocrMatchedUris, selectedAlbum, showFavoritesOnly, trashedUris,
         favoriteUris, selectedSmartCollection, duplicateUris, similarUris, galleryLayout, boardUris
     ) {
         images.filter { image ->
@@ -243,7 +291,7 @@ fun KVisorApp(
                 SmartCollection.DUPLICATES -> uri in duplicateUris
                 SmartCollection.SIMILAR -> uri in similarUris
             }
-            collectionMatch &&
+            collectionMatch && uri !in trashedUris &&
                 (galleryLayout != GalleryLayout.PINTEREST || uri in boardUris) &&
                 (!showFavoritesOnly || uri in favoriteUris) &&
                 (selectedAlbum == null || image.albumName == selectedAlbum) &&
@@ -272,6 +320,9 @@ fun KVisorApp(
                     },
                     actions = {
                         if (selectedUris.isNotEmpty()) {
+                            IconButton(onClick = { showTrashConfirm = true }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Mover selección a papelera")
+                            }
                             IconButton(onClick = {
                                 val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                                     type = "image/*"
@@ -286,6 +337,9 @@ fun KVisorApp(
                                 Icon(Icons.Outlined.Share, contentDescription = "Compartir selección")
                             }
                         } else {
+                            IconButton(onClick = ::unlockTrash) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Papelera protegida")
+                            }
                             IconButton(onClick = {
                                 galleryLayout = if (galleryLayout == GalleryLayout.GRID) GalleryLayout.PINTEREST else GalleryLayout.GRID
                                 selectedSmartCollection = SmartCollection.ALL
@@ -507,6 +561,138 @@ fun KVisorApp(
                 }
             },
             confirmButton = { TextButton(onClick = { showAlbums = false }) { Text("Cerrar") } }
+        )
+    }
+
+
+    if (showPinSetup) {
+        AlertDialog(
+            onDismissRequest = { showPinSetup = false },
+            title = { Text("Configurar PIN de la papelera") },
+            text = {
+                Column {
+                    Text("Crea un PIN de 6 a 12 dígitos. También podrás usar tu huella cuando esté disponible.")
+                    OutlinedTextField(value = pinDraft, onValueChange = { pinDraft = it.filter(Char::isDigit).take(12) }, label = { Text("Nuevo PIN") }, singleLine = true)
+                    OutlinedTextField(value = pinConfirm, onValueChange = { pinConfirm = it.filter(Char::isDigit).take(12) }, label = { Text("Repetir PIN") }, singleLine = true)
+                    if (pinError.isNotBlank()) Text(pinError, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pinDraft.length < 6) pinError = "El PIN debe tener al menos 6 dígitos"
+                    else if (pinDraft != pinConfirm) pinError = "Los PIN no coinciden"
+                    else {
+                        trashPin.setPin(pinDraft); pinDraft = ""; pinConfirm = ""
+                        showPinSetup = false; showTrash = true; refreshTrash()
+                    }
+                }) { Text("Guardar PIN") }
+            },
+            dismissButton = { TextButton(onClick = { showPinSetup = false }) { Text("Cancelar") } }
+        )
+    }
+
+    if (showPinEntry) {
+        AlertDialog(
+            onDismissRequest = { showPinEntry = false; pinDraft = "" },
+            title = { Text("Desbloquear papelera") },
+            text = {
+                Column {
+                    OutlinedTextField(value = pinDraft, onValueChange = { pinDraft = it.filter(Char::isDigit).take(12) }, label = { Text("PIN") }, singleLine = true)
+                    if (pinError.isNotBlank()) Text(pinError, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (trashPin.verifyPin(pinDraft)) {
+                        pinDraft = ""; pinError = ""; showPinEntry = false; showTrash = true; refreshTrash()
+                    } else pinError = "PIN incorrecto"
+                }) { Text("Desbloquear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pinDraft = ""; pinError = ""; showPinEntry = false; unlockTrash() }) { Text("Probar huella") }
+            }
+        )
+    }
+
+    if (showTrashConfirm) {
+        AlertDialog(
+            onDismissRequest = { showTrashConfirm = false },
+            title = { Text("Mover a la papelera") },
+            text = { Text("Se guardará una copia cifrada durante 30 días. Podrás restaurarla antes de que venza el plazo. La eliminación del original depende de los permisos que Android conceda.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showTrashConfirm = false
+                    val selected = images.filter { it.uri in selectedUris }
+                    scope.launch {
+                        var moved = 0; var failed = 0; var originalsKept = 0
+                        selected.forEach { image ->
+                            val result = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    trashStore.archiveAndDelete(image.uri, image.name, image.mimeType, image.relativePath, image.dateTaken)
+                                }
+                            }.getOrNull()
+                            if (result != null) { moved++; if (!result.originalDeleted) originalsKept++ } else failed++
+                        }
+                        selectedUris = emptySet()
+                        refreshTrash()
+                        libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
+                        trashMessage = "$moved guardadas · $failed errores" + if (originalsKept > 0) " · Android no permitió borrar $originalsKept originales; siguen ocultos en K-visor" else ""
+                    }
+                }) { Text("Mover a papelera") }
+            },
+            dismissButton = { TextButton(onClick = { showTrashConfirm = false }) { Text("Cancelar") } }
+        )
+    }
+
+    if (showTrash) {
+        val now = System.currentTimeMillis()
+        val groups = trashEntries.groupBy { entry ->
+            val days = ((entry.expiresAt - now).coerceAtLeast(0L) + 86_399_999L) / 86_400_000L
+            when { days <= 1L -> "Vence en menos de 24 horas"; days <= 7L -> "Quedan 2–7 días"; else -> "Quedan 8–30 días" }
+        }
+        AlertDialog(
+            onDismissRequest = { showTrash = false },
+            title = { Text("Papelera · ${trashEntries.size}") },
+            text = {
+                Column {
+                    Text("Las imágenes se eliminan definitivamente al cumplir 30 días. Restaura lo que quieras conservar.", style = MaterialTheme.typography.bodySmall)
+                    if (trashMessage.isNotBlank()) Text(trashMessage, color = MaterialTheme.colorScheme.primary)
+                    androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(360.dp)) {
+                        listOf("Vence en menos de 24 horas", "Quedan 2–7 días", "Quedan 8–30 días").forEach { heading ->
+                            val entries = groups[heading].orEmpty()
+                            if (entries.isNotEmpty()) {
+                                item { Text("$heading · ${entries.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp)) }
+                                columnItems(entries, key = { it.id }) { entry ->
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                                        Text(entry.displayName, style = MaterialTheme.typography.bodyMedium)
+                                        val hours = (entry.remainingMillis / 3_600_000L).coerceAtLeast(0L)
+                                        Text("Quedan ${hours / 24} días y ${hours % 24} horas · vence ${java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(java.util.Date(entry.expiresAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (!entry.sourceDeleted) Text("El original aún existe fuera de K-visor", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        Row {
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    val restored = runCatching { withContext(Dispatchers.IO) { trashStore.restore(entry.id) } }
+                                                    trashMessage = if (restored.isSuccess) "Imagen restaurada" else restored.exceptionOrNull()?.message ?: "No se pudo restaurar"
+                                                    refreshTrash()
+                                                    libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
+                                                }
+                                            }) { Text("Restaurar") }
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    withContext(Dispatchers.IO) { trashStore.deletePermanently(entry.id) }
+                                                    refreshTrash()
+                                                }
+                                            }) { Text("Eliminar copia") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (trashEntries.isEmpty()) item { Text("La papelera está vacía.", modifier = Modifier.padding(16.dp)) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTrash = false }) { Text("Cerrar") } }
         )
     }
 
