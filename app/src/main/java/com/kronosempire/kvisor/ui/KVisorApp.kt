@@ -59,10 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import java.io.IOException
+import com.kronosempire.kvisor.ocr.TextRecognitionEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -248,6 +246,7 @@ private fun EmptyGallery(modifier: Modifier = Modifier, isSearchResult: Boolean 
 @Composable
 private fun ImageViewer(images: List<GalleryImage>, initialIndex: Int, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val ocrEngine = remember { TextRecognitionEngine() }
     var currentIndex by remember { mutableStateOf(initialIndex.coerceIn(images.indices)) }
     val image = images[currentIndex]
     var recognizedText by remember(image.uri) { mutableStateOf<String?>(null) }
@@ -259,22 +258,14 @@ private fun ImageViewer(images: List<GalleryImage>, initialIndex: Int, onDismiss
     LaunchedEffect(image.uri) {
         recognizedText = null
         scanning = true
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
-            val input = InputImage.fromFilePath(context, image.uri)
-            recognizer.process(input)
-                .addOnSuccessListener { result ->
-                    recognizedText = result.text.takeIf { it.isNotBlank() }
-                    scanning = false
-                    recognizer.close()
-                }
-                .addOnFailureListener {
-                    scanning = false
-                    recognizer.close()
-                }
-        } catch (_: IOException) {
+            recognizedText = ocrEngine.recognize(context, image.uri)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            recognizedText = null
+        } finally {
             scanning = false
-            recognizer.close()
         }
     }
 
