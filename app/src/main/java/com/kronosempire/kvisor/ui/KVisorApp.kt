@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -74,7 +76,7 @@ private data class GalleryImage(
 fun KVisorApp() {
     val context = LocalContext.current
     var images by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
-    var selectedImage by remember { mutableStateOf<GalleryImage?>(null) }
+    var selectedImageIndex by remember { mutableStateOf<Int?>(null) }
     var hasPermission by remember { mutableStateOf(hasImagePermission(context)) }
     var loading by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -157,7 +159,7 @@ fun KVisorApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(142.dp)
-                                .clickable { selectedImage = image },
+                                .clickable { selectedImageIndex = images.indexOf(image) },
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop
                         )
                     }
@@ -190,8 +192,8 @@ fun KVisorApp() {
         )
     }
 
-    selectedImage?.let { image ->
-        ImageViewer(image = image, onDismiss = { selectedImage = null })
+    selectedImageIndex?.let { index ->
+        ImageViewer(images = images, initialIndex = index, onDismiss = { selectedImageIndex = null })
     }
 }
 
@@ -225,13 +227,19 @@ private fun EmptyGallery(modifier: Modifier = Modifier, isSearchResult: Boolean 
 }
 
 @Composable
-private fun ImageViewer(image: GalleryImage, onDismiss: () -> Unit) {
+private fun ImageViewer(images: List<GalleryImage>, initialIndex: Int, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    var currentIndex by remember { mutableStateOf(initialIndex.coerceIn(images.indices)) }
+    val image = images[currentIndex]
     var recognizedText by remember(image.uri) { mutableStateOf<String?>(null) }
     var scanning by remember(image.uri) { mutableStateOf(true) }
     var showText by remember { mutableStateOf(false) }
+    var showControls by remember { mutableStateOf(true) }
+    var horizontalDrag by remember { mutableStateOf(0f) }
 
     LaunchedEffect(image.uri) {
+        recognizedText = null
+        scanning = true
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
             val input = InputImage.fromFilePath(context, image.uri)
@@ -251,49 +259,44 @@ private fun ImageViewer(image: GalleryImage, onDismiss: () -> Unit) {
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
-            modifier = Modifier.fillMaxSize().background(Color.Black),
+            modifier = Modifier.fillMaxSize().background(Color.Black).pointerInput(currentIndex, images.size) {
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { _, amount -> horizontalDrag += amount },
+                    onDragEnd = {
+                        if (horizontalDrag < -65f && currentIndex < images.lastIndex) currentIndex++
+                        else if (horizontalDrag > 65f && currentIndex > 0) currentIndex--
+                        horizontalDrag = 0f
+                    }
+                )
+            },
             contentAlignment = Alignment.Center
         ) {
             AsyncImage(
                 model = image.uri,
                 contentDescription = image.name,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().clickable { showControls = !showControls },
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit
             )
-            Row(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (scanning) {
-                    Surface(shape = CircleShape, color = Color(0x99000000)) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.padding(12.dp).size(22.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
-                        )
-                    }
-                } else if (!recognizedText.isNullOrBlank()) {
-                    Surface(shape = RoundedCornerShape(24.dp), color = Color(0xCC202020)) {
-                        IconButton(onClick = { showText = true }) {
-                            Icon(
-                                imageVector = Icons.Outlined.TextFields,
-                                contentDescription = "Extraer texto",
-                                tint = Color.White
-                            )
+            if (showControls) {
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                    Text("Cerrar", color = Color.White)
+                }
+                Text("${currentIndex + 1} / ${images.size}", color = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(16.dp))
+                Row(modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (scanning) {
+                        Surface(shape = CircleShape, color = Color(0x99000000)) {
+                            CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                        }
+                    } else if (!recognizedText.isNullOrBlank()) {
+                        Surface(shape = RoundedCornerShape(24.dp), color = Color(0xCC202020)) {
+                            IconButton(onClick = { showText = true }) {
+                                Icon(Icons.Outlined.TextFields, contentDescription = "Extraer texto", tint = Color.White)
+                            }
                         }
                     }
                 }
-            }
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-            ) {
-                Text("Cerrar", color = Color.White)
             }
         }
     }
@@ -306,21 +309,14 @@ private fun ImageViewer(image: GalleryImage, onDismiss: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(
-                        android.content.ClipData.newPlainText("Texto de K-visor", recognizedText)
-                    )
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Texto de K-visor", recognizedText))
                     showText = false
-                }) {
-                    Text("Copiar")
-                }
+                }) { Text("Copiar") }
             },
-            dismissButton = {
-                TextButton(onClick = { showText = false }) { Text("Cerrar") }
-            }
+            dismissButton = { TextButton(onClick = { showText = false }) { Text("Cerrar") } }
         )
     }
 }
-
 private fun hasImagePermission(context: Context): Boolean = when {
     Build.VERSION.SDK_INT >= 34 ->
         context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
