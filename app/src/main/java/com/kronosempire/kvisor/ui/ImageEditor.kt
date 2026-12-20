@@ -84,6 +84,8 @@ internal fun ImageEditorDialog(
     var overlayY by remember(source) { mutableStateOf(0.5f) }
     var overlayColor by remember(source) { mutableStateOf(android.graphics.Color.WHITE) }
     var drawingMode by remember(source) { mutableStateOf(false) }
+    var eraserMode by remember(source) { mutableStateOf(false) }
+    var activeEraserPoints by remember(source) { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var brushColor by remember(source) { mutableStateOf(android.graphics.Color.RED) }
     var brushWidth by remember(source) { mutableStateOf(0.012f) }
     var strokes by remember(source) { mutableStateOf<List<EditorStroke>>(emptyList()) }
@@ -190,7 +192,7 @@ internal fun ImageEditorDialog(
                         Image(bitmap = preview!!.asImageBitmap(), contentDescription = "Vista previa de la edición", modifier = Modifier.fillMaxWidth().height(220.dp))
                         Canvas(
                             modifier = Modifier.fillMaxWidth().height(220.dp).then(
-                                if (drawingMode && !loading && !saving) Modifier.pointerInput(drawingMode, brushColor, brushWidth) {
+                                if (drawingMode && !loading && !saving) Modifier.pointerInput(drawingMode, eraserMode, brushColor, brushWidth) {
                                     val image = preview ?: return@pointerInput
                                     val fitScale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
                                     val fitWidth = image.width * fitScale
@@ -202,17 +204,44 @@ internal fun ImageEditorDialog(
                                             ((point.y - offsetY) / fitHeight).coerceIn(0f, 1f)
                                     detectDragGestures(
                                         onDragStart = { point ->
-                                            activeStroke = EditorStroke(listOf(normalized(point)), brushColor, brushWidth)
+                                            if (eraserMode) {
+                                                activeEraserPoints = listOf(normalized(point))
+                                                activeStroke = null
+                                            } else {
+                                                activeStroke = EditorStroke(listOf(normalized(point)), brushColor, brushWidth)
+                                            }
                                         },
                                         onDrag = { change, _ ->
                                             change.consume()
-                                            activeStroke = activeStroke?.let { stroke -> stroke.copy(points = stroke.points + normalized(change.position)) }
+                                            if (eraserMode) {
+                                                activeEraserPoints = activeEraserPoints + normalized(change.position)
+                                            } else {
+                                                activeStroke = activeStroke?.let { stroke -> stroke.copy(points = stroke.points + normalized(change.position)) }
+                                            }
                                         },
                                         onDragEnd = {
-                                            activeStroke?.let { strokes = strokes + it; redoStrokes = emptyList() }
+                                            if (eraserMode && activeEraserPoints.isNotEmpty()) {
+                                                val radius = brushWidth * 2f
+                                                val erased = strokes.filter { stroke ->
+                                                    stroke.points.any { point ->
+                                                        activeEraserPoints.any { eraserPoint ->
+                                                            val dx = point.first - eraserPoint.first
+                                                            val dy = point.second - eraserPoint.second
+                                                            dx * dx + dy * dy <= radius * radius
+                                                        }
+                                                    }
+                                                }
+                                                if (erased.isNotEmpty()) {
+                                                    strokes = strokes.filterNot { it in erased }
+                                                    redoStrokes = redoStrokes + erased
+                                                }
+                                            } else {
+                                                activeStroke?.let { strokes = strokes + it; redoStrokes = emptyList() }
+                                            }
                                             activeStroke = null
+                                            activeEraserPoints = emptyList()
                                         },
-                                        onDragCancel = { activeStroke = null }
+                                        onDragCancel = { activeStroke = null; activeEraserPoints = emptyList() }
                                     )
                                 } else Modifier
                             )
@@ -257,7 +286,8 @@ internal fun ImageEditorDialog(
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
                 Text("Dibujo libre", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { drawingMode = !drawingMode }, enabled = !loading && !saving) { Text(if (drawingMode) "Terminar dibujo" else "Dibujar") }
+                    TextButton(onClick = { drawingMode = !drawingMode; eraserMode = false; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (drawingMode && !eraserMode) "Terminar dibujo" else "Dibujar") }
+                    TextButton(onClick = { drawingMode = true; eraserMode = !eraserMode; activeStroke = null; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (eraserMode) "Salir borrador" else "Borrador") }
                     TextButton(onClick = { strokes.lastOrNull()?.let { redoStrokes = redoStrokes + it; strokes = strokes.dropLast(1) } }, enabled = !loading && !saving && strokes.isNotEmpty()) { Text("Deshacer trazo") }
                     TextButton(onClick = { redoStrokes.lastOrNull()?.let { strokes = strokes + it; redoStrokes = redoStrokes.dropLast(1) } }, enabled = !loading && !saving && redoStrokes.isNotEmpty()) { Text("Rehacer trazo") }
                 }
@@ -267,7 +297,7 @@ internal fun ImageEditorDialog(
                         TextButton(onClick = { brushColor = color }, enabled = !loading && !saving) { Text(if (brushColor == color) "●" else "○", color = androidx.compose.ui.graphics.Color(color)) }
                     }
                 }
-                Text("Activa Dibujar y arrastra el dedo sobre la imagen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                Text(if (eraserMode) "Borrador activo: elimina los trazos completos que toca. Puedes recuperarlos con Rehacer." else "Activa Dibujar y arrastra el dedo sobre la imagen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Texto sobre la imagen", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 OutlinedTextField(value = overlayText, onValueChange = { previousOverlayText = overlayText; overlayText = it.take(160); redoOverlayText = null }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
