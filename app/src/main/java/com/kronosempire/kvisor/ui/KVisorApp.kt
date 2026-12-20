@@ -338,7 +338,7 @@ fun KVisorApp(
                             val yearImages = yearEntries.flatMap { it.value }
                             item(span = { GridItemSpan(maxLineSpan) }, key = "year:$year") {
                                 Text(
-                                    "${if (year == "Sin fecha") year else "Año $year"} · ${yearImages.size} imágenes · Cámara ${yearImages.count { it.isCameraPhoto() }} · Capturas ${yearImages.count { it.isScreenshot() }} · Favoritos ${yearImages.count { it.uri.toString() in favoriteUris }}",
+                                    "${if (year == "Sin fecha") year else "Año $year"} · ${yearImages.size} imágenes · Cámara ${yearImages.count { it.isCameraPhoto() }} · Capturas ${yearImages.count { it.isScreenshot() }} · Favoritos ${yearImages.count { it.uri.toString() in favoriteUris }} · Duplicadas ${yearImages.count { it.uri.toString() in duplicateUris }} · Similares ${yearImages.count { it.uri.toString() in similarUris }}",
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
                                     style = MaterialTheme.typography.titleMedium
                                 )
@@ -349,7 +349,7 @@ fun KVisorApp(
                                     val monthDate = runCatching { java.time.YearMonth.parse(monthKey) }.getOrNull()
                                     val monthLabel = if (monthKey == "Sin fecha") "Fecha no disponible" else monthDate?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: monthKey
                                     Text(
-                                        "$monthLabel · ${monthImages.size} imágenes · Cámara ${monthImages.count { it.isCameraPhoto() }} · Capturas ${monthImages.count { it.isScreenshot() }} · Favoritos ${monthImages.count { it.uri.toString() in favoriteUris }}",
+                                        "$monthLabel · ${monthImages.size} imágenes · Cámara ${monthImages.count { it.isCameraPhoto() }} · Capturas ${monthImages.count { it.isScreenshot() }} · Favoritos ${monthImages.count { it.uri.toString() in favoriteUris }} · Duplicadas ${monthImages.count { it.uri.toString() in duplicateUris }} · Similares ${monthImages.count { it.uri.toString() in similarUris }}",
                                         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 5.dp, bottom = 7.dp),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.primary
