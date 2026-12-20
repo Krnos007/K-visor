@@ -1,0 +1,212 @@
+package com.kronosempire.kvisor.ui
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.Matrix
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.weight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+@Composable
+internal fun ImageEditorDialog(
+    source: Uri,
+    onDismiss: () -> Unit,
+    onSaved: (Uri) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var original by remember(source) { mutableStateOf<Bitmap?>(null) }
+    var preview by remember(source) { mutableStateOf<Bitmap?>(null) }
+    var rotation by remember(source) { mutableStateOf(0) }
+    var brightness by remember(source) { mutableStateOf(0f) }
+    var contrast by remember(source) { mutableStateOf(1f) }
+    var saturation by remember(source) { mutableStateOf(1f) }
+    var loading by remember(source) { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(source) {
+        loading = true
+        original = withContext(Dispatchers.IO) {
+            context.contentResolver.openInputStream(source)?.use { input ->
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(source)?.use { it2 -> BitmapFactory.decodeStream(it2, null, bounds) }
+                val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
+                val sample = (maxDimension / 4096).coerceAtLeast(1)
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeStream(input, null, options)
+            }
+        }
+        loading = false
+        if (original == null) error = "No se pudo abrir esta imagen para editarla."
+    }
+
+    LaunchedEffect(original, rotation, brightness, contrast, saturation) {
+        val bitmap = original ?: return@LaunchedEffect
+        preview = withContext(Dispatchers.Default) {
+            renderEditedBitmap(bitmap, rotation, brightness, contrast, saturation)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Editar imagen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    loading || saving -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                    preview != null -> Image(
+                        bitmap = preview!!.asImageBitmap(),
+                        contentDescription = "Vista previa de la edición",
+                        modifier = Modifier.fillMaxWidth().height(220.dp)
+                    )
+                    error != null -> Text(error!!)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Rotación: ${rotation}°")
+                    TextButton(onClick = { rotation = (rotation + 90) % 360 }, enabled = !loading && !saving) { Text("Girar 90°") }
+                }
+                EditorSlider("Brillo", brightness, -0.35f..0.35f, { brightness = it }, !loading && !saving)
+                EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving)
+                EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
+                Text("Se guardará una copia nueva; el original no se modifica.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !loading && !saving && original != null,
+                onClick = {
+                    val bitmap = original ?: return@TextButton
+                    saving = true
+                    error = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { saveEditedCopy(context, bitmap, rotation, brightness, contrast, saturation) }
+                        }
+                        saving = false
+                        result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
+                    }
+                }
+            ) { Text(if (saving) "Guardando…" else "Guardar copia") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun EditorSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    enabled: Boolean
+) {
+    Column {
+        Text("$label · ${String.format(Locale.getDefault(), "%.2f", value)}", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+        Slider(value = value, onValueChange = onChange, valueRange = range, enabled = enabled)
+    }
+}
+
+private fun renderEditedBitmap(
+    source: Bitmap,
+    rotation: Int,
+    brightness: Float,
+    contrast: Float,
+    saturation: Float
+): Bitmap {
+    val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+    val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    val color = ColorMatrix().apply {
+        setSaturation(saturation)
+        val scale = contrast
+        val translate = 128f * (1f - scale) + brightness * 255f
+        postConcat(ColorMatrix(floatArrayOf(
+            scale, 0f, 0f, 0f, translate,
+            0f, scale, 0f, 0f, translate,
+            0f, 0f, scale, 0f, translate,
+            0f, 0f, 0f, 1f, 0f
+        )))
+    }
+    val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
+    Canvas(output).drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(color) })
+    if (rotated !== source && !rotated.isRecycled) rotated.recycle()
+    return output
+}
+
+private fun saveEditedCopy(
+    context: Context,
+    source: Bitmap,
+    rotation: Int,
+    brightness: Float,
+    contrast: Float,
+    saturation: Float
+): Uri {
+    val edited = renderEditedBitmap(source, rotation, brightness, contrast, saturation)
+    val name = "K-visor_edit_${System.currentTimeMillis()}.jpg"
+    try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/K-visor")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("No se pudo crear el archivo de destino.")
+            try {
+                val written = context.contentResolver.openOutputStream(uri)?.use { output ->
+                    edited.compress(Bitmap.CompressFormat.JPEG, 95, output)
+                } ?: false
+                check(written) { "No se pudo escribir la imagen editada." }
+                val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                context.contentResolver.update(uri, ready, null, null)
+                return uri
+            } catch (failure: Throwable) {
+                context.contentResolver.delete(uri, null, null)
+                throw failure
+            }
+        }
+        val saved = MediaStore.Images.Media.insertImage(context.contentResolver, edited, name, "Editada con K-visor")
+        return Uri.parse(saved ?: error("No se pudo guardar la imagen editada."))
+    } finally {
+        if (!edited.isRecycled) edited.recycle()
+    }
+}
