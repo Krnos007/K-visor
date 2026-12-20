@@ -352,26 +352,6 @@ fun KVisorApp(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    androidx.compose.foundation.lazy.LazyColumn {
-                        columnItems(SmartCollection.values().toList(), key = { it.name }) { collection ->
-                            val count = when (collection) {
-                                SmartCollection.ALL -> images.size
-                                SmartCollection.FAVORITES -> images.count { it.uri.toString() in favoriteUris }
-                                SmartCollection.SCREENSHOTS -> images.count { it.isScreenshot() }
-                                SmartCollection.CAMERA -> images.count { it.isCameraPhoto() }
-                                SmartCollection.DUPLICATES -> duplicateUris.size
-                                SmartCollection.SIMILAR -> similarUris.size
-                            }
-                            TextButton(onClick = {
-                                selectedSmartCollection = collection
-                                selectedAlbum = null
-                                showFavoritesOnly = false
-                                showAlbums = false
-                            }) {
-                                Text(when (collection) {\n                                    SmartCollection.DUPLICATES -> "${collection.title} · ${duplicateGroups.size} grupos"\n                                    SmartCollection.SIMILAR -> "${collection.title} · ${similarGroups.size} grupos"\n                                    else -> "${collection.title} · $count"\n                                })
-                            }
-                        }
-                    }
                     TextButton(
                         enabled = !analysisRunning && images.isNotEmpty(),
                         onClick = {
@@ -406,9 +386,34 @@ fun KVisorApp(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    TextButton(onClick = { showAlbums = false }) { Text("Ver álbumes") }
-                    androidx.compose.foundation.lazy.LazyColumn {
-                        columnItems(albumNames, key = { it }) { album ->
+                    androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(300.dp)) {
+                        item { Text("Colecciones inteligentes", style = MaterialTheme.typography.titleSmall) }
+                        columnItems(SmartCollection.values().toList(), key = { it.name }) { collection ->
+                            val count = when (collection) {
+                                SmartCollection.ALL -> images.size
+                                SmartCollection.FAVORITES -> images.count { it.uri.toString() in favoriteUris }
+                                SmartCollection.SCREENSHOTS -> images.count { it.isScreenshot() }
+                                SmartCollection.CAMERA -> images.count { it.isCameraPhoto() }
+                                SmartCollection.DUPLICATES -> duplicateUris.size
+                                SmartCollection.SIMILAR -> similarUris.size
+                            }
+                            TextButton(onClick = {
+                                selectedSmartCollection = collection
+                                selectedAlbum = null
+                                showFavoritesOnly = false
+                                showAlbums = false
+                            }) {
+                                Text(
+                                    when (collection) {
+                                        SmartCollection.DUPLICATES -> "${collection.title} · ${duplicateGroups.size} grupos"
+                                        SmartCollection.SIMILAR -> "${collection.title} · ${similarGroups.size} grupos"
+                                        else -> "${collection.title} · $count"
+                                    }
+                                )
+                            }
+                        }
+                        item { Text("Álbumes", style = MaterialTheme.typography.titleSmall) }
+                        columnItems(albumNames, key = { "album:$it" }) { album ->
                             val count = images.count { it.albumName == album }
                             TextButton(onClick = {
                                 selectedAlbum = album
