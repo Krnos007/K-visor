@@ -631,7 +631,18 @@ private fun ImageViewer(
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     Text("Cerrar", color = Color.White)
                 }
-                Text("${currentIndex + 1} / ${images.size}", color = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(16.dp))
+                Column(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("${currentIndex + 1} / ${images.size}", color = Color.White)
+                    val timestamp = image.dateTaken.takeIf { it > 0L } ?: image.dateAdded * 1000L
+                    val dateLabel = if (timestamp > 0L) {
+                        Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault())
+                            .format(DateTimeFormatter.ofPattern("d MMMM yyyy · HH:mm", Locale("es")))
+                    } else "Fecha no disponible"
+                    Text(dateLabel, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                }
                 Row(modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(shape = CircleShape, color = Color(0x99000000)) {
                         val isFavorite = image.uri.toString() in favoriteUris
