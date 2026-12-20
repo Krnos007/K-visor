@@ -140,7 +140,11 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
         return result
     }
 
-    fun markSourceDeleted(uri: Uri) {\n        writableDatabase.update("trash", ContentValues().apply { put("source_deleted", 1) }, "original_uri=?", arrayOf(uri.toString()))\n    }\n\n    fun containsOriginal(uri: Uri): Boolean =
+    fun markSourceDeleted(uri: Uri) {
+        writableDatabase.update("trash", ContentValues().apply { put("source_deleted", 1) }, "original_uri=?", arrayOf(uri.toString()))
+    }
+
+    fun containsOriginal(uri: Uri): Boolean =
         readableDatabase.query("trash", arrayOf("id"), "original_uri=?", arrayOf(uri.toString()), null, null, null, "1")
             .use { it.moveToFirst() }
 
