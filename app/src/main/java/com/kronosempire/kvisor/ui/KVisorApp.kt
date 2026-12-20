@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.items as columnItems
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -437,7 +438,7 @@ fun KVisorApp(
                                     style = MaterialTheme.typography.titleSmall
                                 )
                             }
-                            androidx.compose.foundation.lazy.staggeredgrid.items(visibleImages, key = { it.uri.toString() }) { image ->
+                            staggeredItems(visibleImages, key = { it.uri.toString() }) { image ->
                                 GalleryTile(
                                     image = image,
                                     selected = image.uri in selectedUris,
