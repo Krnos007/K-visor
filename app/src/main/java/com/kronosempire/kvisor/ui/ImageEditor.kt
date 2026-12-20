@@ -291,7 +291,7 @@ private fun renderEditedBitmap(
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
             setShadowLayer(textSize * 0.12f, 1f, 2f, android.graphics.Color.BLACK)
         }
-        val lines = overlayText.split('\\n').take(3)
+        val lines = overlayText.split('\n').take(3)
         val lineHeight = textPaint.textSize * 1.2f
         val firstBaseline = output.height / 2f - (lines.size - 1) * lineHeight / 2f
         lines.forEachIndexed { index, line ->
@@ -353,9 +353,9 @@ private fun saveEditedCopy(
     cropRatio: Float?,
     brightness: Float,
     contrast: Float,
-    saturation: Float
-,
-    overlayText: String): Uri {
+    saturation: Float,
+    overlayText: String
+): Uri {
     val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
     val name = "K-visor_edit_${System.currentTimeMillis()}.jpg"
     try {
