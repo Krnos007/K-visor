@@ -438,7 +438,7 @@ fun KVisorApp(
                             val yearImages = yearEntries.flatMap { it.value }
                             item(span = { GridItemSpan(maxLineSpan) }, key = "year:$year") {
                                 Text(
-                                    "${if (year == "Sin fecha") year else "Año $year"} · ${yearImages.size} imágenes · Cámara ${yearImages.count { it.isCameraPhoto() }} · Capturas ${yearImages.count { it.isScreenshot() }} · Favoritos ${yearImages.count { it.uri.toString() in favoriteUris }} · Duplicadas ${yearImages.count { it.uri.toString() in duplicateUris }} · Similares ${yearImages.count { it.uri.toString() in similarUris }}",
+                                    "${if (year == "Sin fecha") year else year} · ${yearImages.size} elementos",
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
                                     style = MaterialTheme.typography.titleMedium
                                 )
@@ -449,7 +449,7 @@ fun KVisorApp(
                                     val monthDate = runCatching { java.time.YearMonth.parse(monthKey) }.getOrNull()
                                     val monthLabel = if (monthKey == "Sin fecha") "Fecha no disponible" else monthDate?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: monthKey
                                     Text(
-                                        "$monthLabel · ${monthImages.size} imágenes · Cámara ${monthImages.count { it.isCameraPhoto() }} · Capturas ${monthImages.count { it.isScreenshot() }} · Favoritos ${monthImages.count { it.uri.toString() in favoriteUris }} · Duplicadas ${monthImages.count { it.uri.toString() in duplicateUris }} · Similares ${monthImages.count { it.uri.toString() in similarUris }}",
+                                        "$monthLabel · ${monthImages.size}",
                                         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 5.dp, bottom = 7.dp),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.primary
@@ -468,7 +468,7 @@ fun KVisorApp(
                                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)) {
                                             Text(label, style = MaterialTheme.typography.bodyLarge)
                                             Text(
-                                                "${dayImages.size} fotos · Cámara $cameraCount · Capturas $screenshotCount · Favoritos $favoriteCount · Duplicadas $duplicateCount · Similares $similarCount · Otras $otherCount",
+                                                "${dayImages.size} elementos  ·  Cámara $cameraCount  ·  Capturas $screenshotCount  ·  Otras $otherCount",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
