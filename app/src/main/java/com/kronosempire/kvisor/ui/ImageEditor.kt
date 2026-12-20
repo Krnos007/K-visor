@@ -179,8 +179,6 @@ internal fun ImageEditorDialog(
     var contrast by remember(source) { mutableStateOf(1f) }
     var saturation by remember(source) { mutableStateOf(1f) }
     var overlayText by remember(source) { mutableStateOf("") }
-    var previousOverlayText by remember(source) { mutableStateOf<String?>(null) }
-    var redoOverlayText by remember(source) { mutableStateOf<String?>(null) }
     var overlayScale by remember(source) { mutableStateOf(0.075f) }
     var overlayX by remember(source) { mutableStateOf(0.5f) }
     var overlayY by remember(source) { mutableStateOf(0.5f) }
@@ -192,7 +190,6 @@ internal fun ImageEditorDialog(
     var brushColor by remember(source) { mutableStateOf(android.graphics.Color.RED) }
     var brushWidth by remember(source) { mutableStateOf(0.012f) }
     var strokes by remember(source) { mutableStateOf<List<EditorStroke>>(emptyList()) }
-    var redoStrokes by remember(source) { mutableStateOf<List<EditorStroke>>(emptyList()) }
     var activeStroke by remember(source) { mutableStateOf<EditorStroke?>(null) }
     var undoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var redoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
@@ -220,9 +217,6 @@ internal fun ImageEditorDialog(
         cropMode = false
         drawingMode = false
         eraserMode = false
-        previousOverlayText = null
-        redoOverlayText = null
-        redoStrokes = emptyList()
     }
     var loading by remember(source) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
@@ -400,10 +394,9 @@ internal fun ImageEditorDialog(
                                                 }
                                                 if (erased.isNotEmpty()) {
                                                     strokes = strokes.filterNot { it in erased }
-                                                    redoStrokes = redoStrokes + erased
-                                                }
+                                                    }
                                             } else {
-                                                activeStroke?.let { strokes = strokes + it; redoStrokes = emptyList() }
+                                                activeStroke?.let { strokes = strokes + it }
                                             }
                                             activeStroke = null
                                             activeEraserPoints = emptyList()
@@ -501,8 +494,6 @@ internal fun ImageEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                     TextButton(onClick = { drawingMode = !drawingMode; eraserMode = false; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (drawingMode && !eraserMode) "Terminar dibujo" else "Dibujar") }
                     TextButton(onClick = { drawingMode = true; eraserMode = !eraserMode; activeStroke = null; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (eraserMode) "Salir borrador" else "Borrador") }
-                    TextButton(onClick = { strokes.lastOrNull()?.let { redoStrokes = redoStrokes + it; strokes = strokes.dropLast(1) } }, enabled = !loading && !saving && strokes.isNotEmpty()) { Text("Deshacer trazo") }
-                    TextButton(onClick = { redoStrokes.lastOrNull()?.let { strokes = strokes + it; redoStrokes = redoStrokes.dropLast(1) } }, enabled = !loading && !saving && redoStrokes.isNotEmpty()) { Text("Rehacer trazo") }
                 }
                 EditorSlider("Grosor del trazo", brushWidth, 0.003f..0.04f, { brushWidth = it }, !loading && !saving)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -512,11 +503,7 @@ internal fun ImageEditorDialog(
                 }
                 Text(if (eraserMode) "Borrador activo: elimina trazos completos incluso si rozas un segmento. Puedes recuperarlos con Rehacer." else "Activa Dibujar y arrastra el dedo sobre la imagen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Texto sobre la imagen", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                OutlinedTextField(value = overlayText, onValueChange = { previousOverlayText = overlayText; overlayText = it.take(160); redoOverlayText = null }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { previousOverlayText?.let { redoOverlayText = overlayText; overlayText = it; previousOverlayText = null } }, enabled = !loading && !saving && previousOverlayText != null) { Text("Deshacer texto") }
-                    TextButton(onClick = { redoOverlayText?.let { previousOverlayText = overlayText; overlayText = it; redoOverlayText = null } }, enabled = !loading && !saving && redoOverlayText != null) { Text("Rehacer texto") }
-                }
+                OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
                 EditorSlider("Tamaño del texto", overlayScale, 0.025f..0.16f, { overlayScale = it }, !loading && !saving)
                 EditorSlider("Posición horizontal", overlayX, 0.05f..0.95f, { overlayX = it }, !loading && !saving)
                 EditorSlider("Posición vertical", overlayY, 0.05f..0.95f, { overlayY = it }, !loading && !saving)
