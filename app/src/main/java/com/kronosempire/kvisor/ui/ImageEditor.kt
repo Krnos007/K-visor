@@ -167,7 +167,7 @@ internal fun ImageEditorDialog(
     LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) {
         val bitmap = original ?: return@LaunchedEffect
         val nextPreview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes)
+            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList())
         }
         val previousPreview = preview
         preview = nextPreview
@@ -191,13 +191,22 @@ internal fun ImageEditorDialog(
                         Canvas(
                             modifier = Modifier.fillMaxWidth().height(220.dp).then(
                                 if (drawingMode && !loading && !saving) Modifier.pointerInput(drawingMode, brushColor, brushWidth) {
+                                    val image = preview ?: return@pointerInput
+                                    val fitScale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
+                                    val fitWidth = image.width * fitScale
+                                    val fitHeight = image.height * fitScale
+                                    val offsetX = (size.width - fitWidth) / 2f
+                                    val offsetY = (size.height - fitHeight) / 2f
+                                    fun normalized(point: Offset): Pair<Float, Float> =
+                                        ((point.x - offsetX) / fitWidth).coerceIn(0f, 1f) to
+                                            ((point.y - offsetY) / fitHeight).coerceIn(0f, 1f)
                                     detectDragGestures(
                                         onDragStart = { point ->
-                                            activeStroke = EditorStroke(listOf((point.x / size.width).coerceIn(0f, 1f) to (point.y / size.height).coerceIn(0f, 1f)), brushColor, brushWidth)
+                                            activeStroke = EditorStroke(listOf(normalized(point)), brushColor, brushWidth)
                                         },
                                         onDrag = { change, _ ->
                                             change.consume()
-                                            activeStroke = activeStroke?.let { stroke -> stroke.copy(points = stroke.points + ((change.position.x / size.width).coerceIn(0f, 1f) to (change.position.y / size.height).coerceIn(0f, 1f))) }
+                                            activeStroke = activeStroke?.let { stroke -> stroke.copy(points = stroke.points + normalized(change.position)) }
                                         },
                                         onDragEnd = {
                                             activeStroke?.let { strokes = strokes + it; redoStrokes = emptyList() }
@@ -208,13 +217,21 @@ internal fun ImageEditorDialog(
                                 } else Modifier
                             )
                         ) {
-                            (strokes + listOfNotNull(activeStroke)).forEach { stroke ->
-                                stroke.points.zipWithNext().forEach { (start, end) ->
-                                    drawLine(androidx.compose.ui.graphics.Color(stroke.color), Offset(start.first * size.width, start.second * size.height), Offset(end.first * size.width, end.second * size.height), stroke.width * minOf(size.width, size.height), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                                }
-                                if (stroke.points.size == 1) {
-                                    val point = stroke.points.first()
-                                    drawCircle(androidx.compose.ui.graphics.Color(stroke.color), stroke.width * minOf(size.width, size.height) / 2f, Offset(point.first * size.width, point.second * size.height))
+                            val image = preview
+                            if (image != null) {
+                                val fitScale = minOf(size.width / image.width, size.height / image.height)
+                                val fitWidth = image.width * fitScale
+                                val fitHeight = image.height * fitScale
+                                val offsetX = (size.width - fitWidth) / 2f
+                                val offsetY = (size.height - fitHeight) / 2f
+                                (strokes + listOfNotNull(activeStroke)).forEach { stroke ->
+                                    stroke.points.zipWithNext().forEach { (start, end) ->
+                                        drawLine(androidx.compose.ui.graphics.Color(stroke.color), Offset(offsetX + start.first * fitWidth, offsetY + start.second * fitHeight), Offset(offsetX + end.first * fitWidth, offsetY + end.second * fitHeight), stroke.width * minOf(fitWidth, fitHeight), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                    }
+                                    if (stroke.points.size == 1) {
+                                        val point = stroke.points.first()
+                                        drawCircle(androidx.compose.ui.graphics.Color(stroke.color), stroke.width * minOf(fitWidth, fitHeight) / 2f, Offset(offsetX + point.first * fitWidth, offsetY + point.second * fitHeight))
+                                    }
                                 }
                             }
                         }
