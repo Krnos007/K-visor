@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.LinkedHashMap
-import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.resume
 
 /**
  * One-shot OCR engine. Each request owns and closes its recognizer,
@@ -48,18 +48,15 @@ class TextRecognitionEngine {
                     .addOnSuccessListener { result ->
                         val recognized = result.text.takeIf { it.isNotBlank() }
                         if (recognized != null) synchronized(cache) { cache[cacheKey] = recognized }
-                        val token = continuation.tryResume(recognized)
-                        if (token != null) continuation.completeResume(token)
+                        continuation.resume(recognized)
                         closeRecognizer()
                     }
                     .addOnFailureListener { error ->
-                        val token = continuation.tryResumeWithException(error)
-                        if (token != null) continuation.completeResume(token)
+                        continuation.resumeWith(Result.failure(error))
                         closeRecognizer()
                     }
             } catch (error: Exception) {
-                val token = continuation.tryResumeWithException(error)
-                if (token != null) continuation.completeResume(token)
+                continuation.resumeWith(Result.failure(error))
                 closeRecognizer()
             }
         }
