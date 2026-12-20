@@ -52,11 +52,36 @@ internal class OriginalImageBackupStore(context: Context) {
     }
 
     fun restore(uri: Uri) {
-        restoreBytesKeepingBackup(uri)
         val backup = backupFile(uri)
-        check(backup.delete()) { "La imagen se restauró, pero no se pudo limpiar la copia de seguridad." }
+        restoreBytesKeepingBackup(uri)
+
+        // Do not retire the recovery record until the provider confirms that
+        // the restored bytes match the protected original exactly.
+        val restoredDigest = appContext.contentResolver.openInputStream(uri)?.use(::sha256)
+            ?: error("No se pudo verificar la imagen restaurada. La copia original sigue protegida.")
+        val backupDigest = backup.inputStream().use(::sha256)
+        check(MessageDigest.isEqual(backupDigest, restoredDigest)) {
+            "La verificación de la restauración falló. La copia original se conserva para volver a intentarlo."
+        }
+
         check(preferences.edit().remove(uri.toString()).commit()) {
-            "La imagen se restauró, pero no se pudo actualizar el registro de la copia."
+            "La imagen se restauró, pero no se pudo actualizar el registro. La copia original se conserva."
+        }
+        // A leftover file is harmless and can be cleaned later; losing the
+        // only recovery copy before committing metadata would not be.
+        backup.delete()
+    }
+
+    private fun sha256(input: java.io.InputStream): ByteArray {
+        input.use { stream ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+            return digest.digest()
         }
     }
 
