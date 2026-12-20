@@ -103,10 +103,12 @@ private fun GalleryImage.isScreenshot(): Boolean {
 }
 
 private fun GalleryImage.isCameraPhoto(): Boolean {
-    val source = "${albumName}/${relativePath}".lowercase().replace('\\', '/')
-    return source.contains("dcim/camera") || source.contains("/camera/") ||
-        albumName.equals("camera", ignoreCase = true) ||
-        relativePath.equals("dcim/", ignoreCase = true)
+    if (isScreenshot()) return false
+    val path = relativePath.lowercase().replace('\\', '/').trimStart('/')
+    val source = "${albumName}/$path"
+    return path.startsWith("dcim/") ||
+        source.contains("/camera/") ||
+        albumName.equals("camera", ignoreCase = true)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
