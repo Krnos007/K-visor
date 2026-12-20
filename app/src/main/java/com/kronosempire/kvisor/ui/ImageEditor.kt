@@ -767,7 +767,8 @@ private fun saveEditedCopy(
                 } ?: false
                 check(written) { "No se pudo escribir la imagen editada." }
                 val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                context.contentResolver.update(uri, ready, null, null)
+                val published = context.contentResolver.update(uri, ready, null, null)
+                check(published > 0) { "No se pudo publicar la imagen editada en la galería." }
                 return uri
             } catch (failure: Throwable) {
                 context.contentResolver.delete(uri, null, null)
