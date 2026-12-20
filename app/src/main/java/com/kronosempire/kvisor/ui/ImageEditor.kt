@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -66,6 +67,7 @@ internal fun ImageEditorDialog(
     var brightness by remember(source) { mutableStateOf(0f) }
     var contrast by remember(source) { mutableStateOf(1f) }
     var saturation by remember(source) { mutableStateOf(1f) }
+    var overlayText by remember(source) { mutableStateOf("") }
     var loading by remember(source) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -76,7 +78,7 @@ internal fun ImageEditorDialog(
         error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation) }
+                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText) }
             }
             saving = false
             result.onSuccess { onSaved(source) }
@@ -132,10 +134,10 @@ internal fun ImageEditorDialog(
         if (original == null) error = "No se pudo abrir esta imagen para editarla."
     }
 
-    LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation) {
+    LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText) {
         val bitmap = original ?: return@LaunchedEffect
         preview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation)
+            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
         }
     }
 
@@ -173,6 +175,8 @@ internal fun ImageEditorDialog(
                 EditorSlider("Brillo", brightness, -0.35f..0.35f, { brightness = it }, !loading && !saving)
                 EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving)
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
+                Text("Texto sobre la imagen", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
                 Text("Guardar reemplaza la imagen actual conservando una copia original recuperable. Guardar copia crea otro archivo.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
             }
@@ -202,7 +206,7 @@ internal fun ImageEditorDialog(
                         error = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation) }
+                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText) }
                             }
                             saving = false
                             result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
@@ -255,7 +259,8 @@ private fun renderEditedBitmap(
     cropRatio: Float?,
     brightness: Float,
     contrast: Float,
-    saturation: Float
+    saturation: Float,
+    overlayText: String
 ): Bitmap {
     val cropped = centerCrop(source, cropRatio)
     val matrix = Matrix().apply {
@@ -276,7 +281,23 @@ private fun renderEditedBitmap(
         )))
     }
     val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
-    Canvas(output).drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(color) })
+    val canvas = Canvas(output)
+    canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(color) })
+    if (overlayText.isNotBlank()) {
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = android.graphics.Color.WHITE
+            textSize = (output.width.coerceAtMost(output.height) * 0.075f).coerceAtLeast(28f)
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            setShadowLayer(textSize * 0.12f, 1f, 2f, android.graphics.Color.BLACK)
+        }
+        val lines = overlayText.split('\\n').take(3)
+        val lineHeight = textPaint.textSize * 1.2f
+        val firstBaseline = output.height / 2f - (lines.size - 1) * lineHeight / 2f
+        lines.forEachIndexed { index, line ->
+            canvas.drawText(line.take(80), output.width / 2f, firstBaseline + index * lineHeight, textPaint)
+        }
+    }
     if (rotated !== source && !rotated.isRecycled) rotated.recycle()
     return output
 }
@@ -292,7 +313,7 @@ private fun saveEditedOverOriginal(
     contrast: Float,
     saturation: Float
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText)
     try {
         // Preserve the exact source bytes before attempting any overwrite.
         OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
