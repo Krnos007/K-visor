@@ -209,8 +209,9 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
             .use { if (it.moveToFirst()) it.toEntry() else null }
 
     private fun removeEntry(entry: TrashEntry) {
+        val encrypted = File(trashDir, entry.encryptedFile)
+        if (encrypted.exists() && !encrypted.delete()) return
         writableDatabase.delete("trash", "id=?", arrayOf(entry.id))
-        File(trashDir, entry.encryptedFile).delete()
     }
 
     private fun openDecrypted(file: File): java.io.InputStream {
