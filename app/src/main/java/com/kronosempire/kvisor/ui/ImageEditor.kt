@@ -1,5 +1,6 @@
 package com.kronosempire.kvisor.ui
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -12,6 +13,9 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,6 +66,30 @@ internal fun ImageEditorDialog(
     var loading by remember(source) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    fun persistEditedOriginal() {
+        val bitmap = original ?: return
+        saving = true
+        error = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation) }
+            }
+            saving = false
+            result.onSuccess { onSaved(source) }
+                .onFailure { error = it.message ?: "No se pudo guardar sobre el original." }
+        }
+    }
+
+    val writeAccessLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            persistEditedOriginal()
+        } else {
+            error = "No se concedió permiso para modificar la imagen. El original permanece intacto; puedes usar «Guardar copia»."
+        }
+    }
 
     LaunchedEffect(source) {
         loading = true
@@ -126,16 +154,16 @@ internal fun ImageEditorDialog(
                 TextButton(
                     enabled = !loading && !saving && original != null,
                     onClick = {
-                        val bitmap = original ?: return@TextButton
-                        saving = true
-                        error = null
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation) }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            runCatching {
+                                val request = MediaStore.createWriteRequest(context.contentResolver, listOf(source))
+                                writeAccessLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                            }.onFailure {
+                                // Non-MediaStore content providers may grant write access directly.
+                                persistEditedOriginal()
                             }
-                            saving = false
-                            result.onSuccess { onSaved(source) }
-                                .onFailure { error = it.message ?: "No se pudo guardar sobre el original." }
+                        } else {
+                            persistEditedOriginal()
                         }
                     }
                 ) { Text(if (saving) "Guardando…" else "Guardar") }
