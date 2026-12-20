@@ -82,6 +82,7 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
         val target = File(trashDir, encryptedName)
         val deletedAt = System.currentTimeMillis()
         val expiresAt = deletedAt + retentionDays * DAY_MILLIS
+        var databaseCommitted = false
         try {
             val input = app.contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("No se pudo leer la imagen original")
@@ -108,6 +109,7 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
                 put("source_deleted", 0)
             }
             writableDatabase.insertOrThrow("trash", null, values)
+            databaseCommitted = true
             val deleted = runCatching { app.contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)
             if (deleted) {
                 writableDatabase.update(
@@ -117,8 +119,9 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
             }
             return TrashResult(get(id) ?: error("No se pudo registrar la papelera"), deleted)
         } catch (error: Exception) {
-            target.delete()
-            writableDatabase.delete("trash", "id=?", arrayOf(id))
+            // Once the database row is committed, keep the encrypted archive even if
+            // a later MediaStore operation fails: the original may already be gone.
+            if (!databaseCommitted) target.delete()
             throw error
         }
     }
