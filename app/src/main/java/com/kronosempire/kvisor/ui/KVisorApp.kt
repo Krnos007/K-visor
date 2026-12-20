@@ -74,6 +74,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -219,7 +220,7 @@ fun KVisorApp(
     var analysisProgress by remember { mutableStateOf(0) }
     var analysisTotal by remember { mutableStateOf(0) }
     var analysisJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     var libraryImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     var sharedImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     val images = remember(libraryImages, sharedImages) {
