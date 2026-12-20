@@ -69,16 +69,46 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.kronosempire.kvisor.ocr.OcrTextStore
 import com.kronosempire.kvisor.ocr.TextRecognitionEngine
+import com.kronosempire.kvisor.gallery.GalleryPhotoAnalyzer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 private data class GalleryImage(
     val uri: Uri,
     val name: String,
-    val albumName: String
+    val albumName: String,
+    val relativePath: String = "",
+    val mimeType: String = "",
+    val size: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val dateTaken: Long = 0L
 )
+
+private enum class SmartCollection(val title: String) {
+    ALL("Todas las imágenes"),
+    FAVORITES("Favoritos"),
+    SCREENSHOTS("Capturas de pantalla"),
+    CAMERA("Fotos de cámara"),
+    DUPLICATES("Duplicadas"),
+    SIMILAR("Imágenes similares")
+}
+
+private fun GalleryImage.isScreenshot(): Boolean {
+    val source = "${albumName} ${name} ${relativePath}".lowercase()
+    return listOf("screenshot", "screen_shot", "screen shot", "captura de pantalla", "capturas").any(source::contains)
+}
+
+private fun GalleryImage.isCameraPhoto(): Boolean {
+    val source = "${albumName}/${relativePath}".lowercase().replace('\\', '/')
+    return source.contains("dcim/camera") || source.contains("/camera/") ||
+        albumName.equals("camera", ignoreCase = true) ||
+        relativePath.equals("dcim/", ignoreCase = true)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,6 +123,13 @@ fun KVisorApp(
         mutableStateOf(favoritesPrefs.getStringSet("favorites", emptySet()).orEmpty().toSet())
     }
     var showFavoritesOnly by remember { mutableStateOf(false) }
+    var selectedSmartCollection by remember { mutableStateOf(SmartCollection.ALL) }
+    var duplicateUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var similarUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var analysisRunning by remember { mutableStateOf(false) }
+    var analysisProgress by remember { mutableStateOf(0) }
+    var analysisTotal by remember { mutableStateOf(0) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var libraryImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     var sharedImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
     val images = remember(libraryImages, sharedImages) {
@@ -169,13 +206,26 @@ fun KVisorApp(
     }
 
     val albumNames = remember(images) { images.map { it.albumName }.distinct().sorted() }
-    val visibleImages = remember(images, searchQuery, ocrMatchedUris, selectedAlbum, showFavoritesOnly, favoriteUris) {
+    val visibleImages = remember(
+        images, searchQuery, ocrMatchedUris, selectedAlbum, showFavoritesOnly,
+        favoriteUris, selectedSmartCollection, duplicateUris, similarUris
+    ) {
         images.filter { image ->
-            (!showFavoritesOnly || image.uri.toString() in favoriteUris) &&
+            val uri = image.uri.toString()
+            val collectionMatch = when (selectedSmartCollection) {
+                SmartCollection.ALL -> true
+                SmartCollection.FAVORITES -> uri in favoriteUris
+                SmartCollection.SCREENSHOTS -> image.isScreenshot()
+                SmartCollection.CAMERA -> image.isCameraPhoto()
+                SmartCollection.DUPLICATES -> uri in duplicateUris
+                SmartCollection.SIMILAR -> uri in similarUris
+            }
+            collectionMatch &&
+                (!showFavoritesOnly || uri in favoriteUris) &&
                 (selectedAlbum == null || image.albumName == selectedAlbum) &&
                 (searchQuery.isBlank() ||
                     image.name.contains(searchQuery.trim(), ignoreCase = true) ||
-                    image.uri.toString() in ocrMatchedUris)
+                    uri in ocrMatchedUris)
         }
     }
 
@@ -293,29 +343,78 @@ fun KVisorApp(
     if (showAlbums) {
         AlertDialog(
             onDismissRequest = { showAlbums = false },
-            title = { Text("Álbumes") },
+            title = { Text("Colecciones inteligentes") },
             text = {
                 Column {
-                    TextButton(onClick = {
-                        selectedAlbum = null
-                        showFavoritesOnly = false
-                        showAlbums = false
-                    }) {
-                        Text("Todas las imágenes · ${images.size}")
+                    Text(
+                        "Clasificación local. Las fotos originales no se mueven ni se modifican.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.foundation.lazy.LazyColumn {
+                        columnItems(SmartCollection.values().toList(), key = { it.name }) { collection ->
+                            val count = when (collection) {
+                                SmartCollection.ALL -> images.size
+                                SmartCollection.FAVORITES -> images.count { it.uri.toString() in favoriteUris }
+                                SmartCollection.SCREENSHOTS -> images.count { it.isScreenshot() }
+                                SmartCollection.CAMERA -> images.count { it.isCameraPhoto() }
+                                SmartCollection.DUPLICATES -> duplicateUris.size
+                                SmartCollection.SIMILAR -> similarUris.size
+                            }
+                            TextButton(onClick = {
+                                selectedSmartCollection = collection
+                                selectedAlbum = null
+                                showFavoritesOnly = false
+                                showAlbums = false
+                            }) {
+                                Text("${collection.title} · $count")
+                            }
+                        }
                     }
-                    TextButton(onClick = {
-                        selectedAlbum = null
-                        showFavoritesOnly = true
-                        showAlbums = false
-                    }) {
-                        Text("Favoritos · ${images.count { it.uri.toString() in favoriteUris }}")
+                    TextButton(
+                        enabled = !analysisRunning && images.isNotEmpty(),
+                        onClick = {
+                            analysisRunning = true
+                            analysisProgress = 0
+                            analysisTotal = images.size
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        GalleryPhotoAnalyzer.analyze(context, images.map { it.uri }) { done, total ->
+                                            analysisProgress = done
+                                            analysisTotal = total
+                                        }
+                                    }
+                                    duplicateUris = result.duplicateGroups.flatten().toSet()
+                                    similarUris = result.similarGroups.flatten().toSet()
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } finally {
+                                    analysisRunning = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (analysisRunning) "Analizando $analysisProgress / $analysisTotal…" else "Analizar duplicadas y similares")
                     }
+                    if (analysisRunning) {
+                        CircularProgressIndicator()
+                    } else if (duplicateUris.isNotEmpty() || similarUris.isNotEmpty()) {
+                        Text(
+                            "${duplicateUris.size} imágenes duplicadas · ${similarUris.size} similares",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    TextButton(onClick = { showAlbums = false }) { Text("Ver álbumes") }
                     androidx.compose.foundation.lazy.LazyColumn {
                         columnItems(albumNames, key = { it }) { album ->
                             val count = images.count { it.albumName == album }
-                            TextButton(onClick = { selectedAlbum = album; showFavoritesOnly = false; showAlbums = false }) {
-                                Text("$album · $count")
-                            }
+                            TextButton(onClick = {
+                                selectedAlbum = album
+                                selectedSmartCollection = SmartCollection.ALL
+                                showFavoritesOnly = false
+                                showAlbums = false
+                            }) { Text("$album · $count") }
                         }
                     }
                 }
@@ -500,11 +599,17 @@ private fun hasImagePermission(context: Context): Boolean = when {
 
 private fun loadImages(context: Context): List<GalleryImage> {
     val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-    val projection = arrayOf(
-        MediaStore.Images.Media._ID,
-        MediaStore.Images.Media.DISPLAY_NAME,
-        MediaStore.Images.Media.BUCKET_DISPLAY_NAME
-    )
+    val projection = buildList {
+        add(MediaStore.Images.Media._ID)
+        add(MediaStore.Images.Media.DISPLAY_NAME)
+        add(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+        add(MediaStore.Images.Media.MIME_TYPE)
+        add(MediaStore.Images.Media.SIZE)
+        add(MediaStore.Images.Media.WIDTH)
+        add(MediaStore.Images.Media.HEIGHT)
+        add(MediaStore.Images.Media.DATE_TAKEN)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Images.Media.RELATIVE_PATH)
+    }.toTypedArray()
     val images = mutableListOf<GalleryImage>()
     context.contentResolver.query(
         collection,
@@ -516,12 +621,26 @@ private fun loadImages(context: Context): List<GalleryImage> {
         val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
         val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
         val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+        val mimeColumn = cursor.getColumnIndex(MediaStore.Images.Media.MIME_TYPE)
+        val sizeColumn = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
+        val widthColumn = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
+        val heightColumn = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
+        val dateColumn = cursor.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+        val pathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+        } else -1
         while (cursor.moveToNext()) {
             val id = cursor.getLong(idColumn)
             images += GalleryImage(
                 uri = ContentUris.withAppendedId(collection, id),
                 name = cursor.getString(nameColumn).orEmpty(),
-                albumName = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Sin álbum"
+                albumName = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Sin álbum",
+                relativePath = if (pathColumn >= 0) cursor.getString(pathColumn).orEmpty() else "",
+                mimeType = if (mimeColumn >= 0) cursor.getString(mimeColumn).orEmpty() else "",
+                size = if (sizeColumn >= 0) cursor.getLong(sizeColumn) else 0L,
+                width = if (widthColumn >= 0) cursor.getInt(widthColumn) else 0,
+                height = if (heightColumn >= 0) cursor.getInt(heightColumn) else 0,
+                dateTaken = if (dateColumn >= 0) cursor.getLong(dateColumn) else 0L
             )
         }
     }
