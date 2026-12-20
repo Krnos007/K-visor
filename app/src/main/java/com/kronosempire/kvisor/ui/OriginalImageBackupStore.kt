@@ -39,14 +39,25 @@ internal class OriginalImageBackupStore(context: Context) {
         }
     }
 
-    fun restore(uri: Uri) {
+    /**
+     * Rewrites the protected original bytes but deliberately keeps the backup.
+     * Used as a rollback if an edit fails partway through writing to MediaStore.
+     */
+    fun restoreBytesKeepingBackup(uri: Uri) {
         val backup = backupFile(uri)
         check(hasBackup(uri)) { "No existe una copia original para esta imagen." }
         val output = appContext.contentResolver.openOutputStream(uri, "wt")
-            ?: error("Android no permitió escribir sobre esta imagen.")
-        backup.inputStream().use { input -> output.use { input.copyTo(it) } }
+            ?: error("Android no permitió recuperar la imagen original.")
+        backup.inputStream().use { input -> output.use { input.copyTo(it); it.flush() } }
+    }
+
+    fun restore(uri: Uri) {
+        restoreBytesKeepingBackup(uri)
+        val backup = backupFile(uri)
         check(backup.delete()) { "La imagen se restauró, pero no se pudo limpiar la copia de seguridad." }
-        preferences.edit().remove(uri.toString()).commit()
+        check(preferences.edit().remove(uri.toString()).commit()) {
+            "La imagen se restauró, pero no se pudo actualizar el registro de la copia."
+        }
     }
 
     private fun backupFile(uri: Uri): File {
