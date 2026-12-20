@@ -91,13 +91,34 @@ object GalleryPhotoAnalyzer {
             if (ra != rb) parent[rb] = ra
         }
 
+        // Eight 8-bit bands keep candidate comparisons bounded in normal libraries.
+        // With a Hamming threshold of six, at least two bands must remain identical.
+        val buckets = HashMap<Long, MutableList<Int>>()
+        val checkedPairs = HashSet<Long>()
         for (i in candidates.indices) {
             currentCoroutineContext().ensureActive()
             val first = candidates[i]
-            for (j in i + 1 until candidates.size) {
+            val possibleMatches = HashSet<Int>()
+            for (band in 0 until 8) {
+                val value = (first.hash ushr (band * 8) and 0xffL)
+                val key = (band.toLong() shl 8) or value
+                buckets[key]?.let(possibleMatches::addAll)
+            }
+            for (j in possibleMatches) {
+                currentCoroutineContext().ensureActive()
+                val pairKey = (min(i, j).toLong() shl 32) or max(i, j).toLong()
+                if (!checkedPairs.add(pairKey)) continue
                 val second = candidates[j]
-                if (!similarDimensions(first, second)) continue
-                if (java.lang.Long.bitCount(first.hash xor second.hash) <= 6) union(i, j)
+                if (similarDimensions(first, second) &&
+                    java.lang.Long.bitCount(first.hash xor second.hash) <= 6
+                ) {
+                    union(i, j)
+                }
+            }
+            for (band in 0 until 8) {
+                val value = (first.hash ushr (band * 8) and 0xffL)
+                val key = (band.toLong() shl 8) or value
+                buckets.getOrPut(key) { mutableListOf() }.add(i)
             }
         }
         val similar = candidates.indices.groupBy(::root).values
