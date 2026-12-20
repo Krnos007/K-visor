@@ -629,7 +629,7 @@ fun KVisorApp(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(360.dp)) {
-                        columnItems(groups.size) { index ->
+                        columnItems((0 until groups.size).toList()) { index ->
                             val group = groups[index]
                             val members = images.filter { it.uri.toString() in group }
                             Row(
