@@ -105,9 +105,34 @@ internal class PrivateVaultStore(context: Context) {
     fun delete(id: String): Boolean {
         requireKnownId(id)
         val file = encryptedFile(id)
-        // Keep metadata if deletion fails; never leave a visible item with no recovery file.
-        if (file.exists() && !file.delete()) return false
-        database.writableDatabase.delete("vault_items", "id=?", arrayOf(id))
+        val tombstone = File(directory, "$id.delete.tmp")
+        if (tombstone.exists() && !tombstone.delete()) return false
+
+        // Hide the encrypted payload reversibly before removing its database row.
+        // If the database transaction fails, put the payload back so the item
+        // remains usable instead of leaving a broken entry in the vault.
+        val moved = file.exists()
+        if (moved && !file.renameTo(tombstone)) return false
+        try {
+            val db = database.writableDatabase
+            db.beginTransaction()
+            try {
+                val deleted = db.delete("vault_items", "id=?", arrayOf(id))
+                check(deleted == 1) { "No se pudo eliminar el registro del baúl." }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        } catch (failure: Throwable) {
+            if (moved && tombstone.exists() && !tombstone.renameTo(file)) {
+                failure.addSuppressed(IllegalStateException("No se pudo devolver el archivo cifrado a su ubicación original."))
+            }
+            throw failure
+        }
+
+        // A failed cleanup leaves only an encrypted orphan, never a visible item
+        // whose image has disappeared. It can be safely cleaned on a later pass.
+        if (moved) tombstone.delete()
         return true
     }
 
