@@ -1,6 +1,7 @@
 package com.kronosempire.kvisor.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -178,12 +180,13 @@ fun KVisorApp(
     var pinConfirm by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf("") }
     var trashMessage by remember { mutableStateOf("") }
+    var pendingDeleteUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     fun refreshTrash() {
         scope.launch {
             val entries = withContext(Dispatchers.IO) { trashStore.purgeExpired(); trashStore.list() }
             trashEntries = entries
-            trashedUris = entries.map { it.originalUri }.toSet()
+            trashedUris = entries.filter { it.sourceDeleted }.map { it.originalUri }.toSet()
         }
     }
 
@@ -220,6 +223,24 @@ fun KVisorApp(
     }
     var searchQuery by remember { mutableStateOf("") }
     var ocrMatchedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val deleteRequestLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val pending = pendingDeleteUris
+        pendingDeleteUris = emptyList()
+        if (result.resultCode == Activity.RESULT_OK) {
+            scope.launch {
+                withContext(Dispatchers.IO) { pending.forEach(trashStore::markSourceDeleted) }
+                trashMessage = "Originales eliminados y archivados en la papelera"
+                refreshTrash()
+                libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
+            }
+        } else if (pending.isNotEmpty()) {
+            trashMessage = "No se autorizó la eliminación del original. La copia cifrada permanece en la papelera y el original sigue en la galería."
+            refreshTrash()
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -624,19 +645,32 @@ fun KVisorApp(
                     showTrashConfirm = false
                     val selected = images.filter { it.uri in selectedUris }
                     scope.launch {
-                        var moved = 0; var failed = 0; var originalsKept = 0
+                        var moved = 0; var failed = 0
+                        val needsApproval = mutableListOf<Uri>()
                         selected.forEach { image ->
                             val result = runCatching {
                                 withContext(Dispatchers.IO) {
                                     trashStore.archiveAndDelete(image.uri, image.name, image.mimeType, image.relativePath, image.dateTaken)
                                 }
                             }.getOrNull()
-                            if (result != null) { moved++; if (!result.originalDeleted) originalsKept++ } else failed++
+                            if (result != null) {
+                                moved++
+                                if (!result.originalDeleted) needsApproval += image.uri
+                            } else failed++
                         }
                         selectedUris = emptySet()
                         refreshTrash()
                         libraryImages = withContext(Dispatchers.IO) { loadImages(context) }
-                        trashMessage = "$moved guardadas · $failed errores" + if (originalsKept > 0) " · Android no permitió borrar $originalsKept originales; siguen ocultos en K-visor" else ""
+                        trashMessage = "$moved guardadas · $failed errores"
+                        if (needsApproval.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            pendingDeleteUris = needsApproval
+                            runCatching {
+                                val request = MediaStore.createDeleteRequest(context.contentResolver, needsApproval)
+                                deleteRequestLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                            }.onFailure { trashMessage = "La copia está protegida, pero Android no permitió solicitar el borrado: ${it.message}" }
+                        } else if (needsApproval.isNotEmpty()) {
+                            trashMessage += " · Android no concedió permiso para borrar ${needsApproval.size} originales; siguen visibles en la galería."
+                        }
                     }
                 }) { Text("Mover a papelera") }
             },
@@ -667,7 +701,7 @@ fun KVisorApp(
                                         Text(entry.displayName, style = MaterialTheme.typography.bodyMedium)
                                         val hours = (entry.remainingMillis / 3_600_000L).coerceAtLeast(0L)
                                         Text("Quedan ${hours / 24} días y ${hours % 24} horas · vence ${java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(java.util.Date(entry.expiresAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (!entry.sourceDeleted) Text("El original aún existe fuera de K-visor", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        if (!entry.sourceDeleted) Text("El original aún existe en el dispositivo; la copia de seguridad está protegida", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                         Row {
                                             TextButton(onClick = {
                                                 scope.launch {
