@@ -639,7 +639,7 @@ fun KVisorApp(
         AlertDialog(
             onDismissRequest = { showTrashConfirm = false },
             title = { Text("Mover a la papelera") },
-            text = { Text("Se guardará una copia cifrada durante 30 días. Podrás restaurarla antes de que venza el plazo. La eliminación del original depende de los permisos que Android conceda.") },
+            text = { Text("Se guardará una copia cifrada durante 30 días. Podrás restaurarla antes de que venza el plazo. Android puede pedir autorización para eliminar también el original.") },
             confirmButton = {
                 TextButton(onClick = {
                     showTrashConfirm = false
@@ -689,7 +689,7 @@ fun KVisorApp(
             title = { Text("Papelera · ${trashEntries.size}") },
             text = {
                 Column {
-                    Text("Las imágenes se eliminan definitivamente al cumplir 30 días. Restaura lo que quieras conservar.", style = MaterialTheme.typography.bodySmall)
+                    Text("La copia cifrada se elimina definitivamente al cumplir 30 días. Si Android no autorizó borrar el original, este seguirá en el dispositivo.", style = MaterialTheme.typography.bodySmall)
                     if (trashMessage.isNotBlank()) Text(trashMessage, color = MaterialTheme.colorScheme.primary)
                     androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(360.dp)) {
                         listOf("Vence en menos de 24 horas", "Quedan 2–7 días", "Quedan 8–30 días").forEach { heading ->
