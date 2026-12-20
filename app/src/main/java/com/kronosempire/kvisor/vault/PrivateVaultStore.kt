@@ -9,6 +9,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.File
 import java.io.FileInputStream
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -98,8 +100,29 @@ internal class PrivateVaultStore(context: Context) {
         requireKnownId(id)
         val file = encryptedFile(id)
         check(file.isFile) { "La imagen cifrada no está disponible." }
-        return openDecryptedFile(file)
+        // Bitmap decoders may stop before EOF. Drain on close so GCM verifies
+        // the authentication tag even when a consumer reads only image headers.
+        return authenticatedStream(openDecryptedFile(file))
     }
+
+    private fun authenticatedStream(source: InputStream): InputStream =
+        object : FilterInputStream(source) {
+            override fun close() {
+                var failure: IOException? = null
+                try {
+                    val buffer = ByteArray(16 * 1024)
+                    while (read(buffer) >= 0) Unit
+                } catch (readFailure: IOException) {
+                    failure = readFailure
+                }
+                try {
+                    super.close()
+                } catch (closeFailure: IOException) {
+                    if (failure == null) failure = closeFailure else failure.addSuppressed(closeFailure)
+                }
+                failure?.let { throw it }
+            }
+        }
 
     @Synchronized
     fun delete(id: String): Boolean {
