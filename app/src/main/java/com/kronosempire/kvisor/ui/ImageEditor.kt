@@ -17,6 +17,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +47,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +57,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+
+private data class EditorStroke(val points: List<Pair<Float, Float>>, val color: Int, val width: Float)
 
 @Composable
 internal fun ImageEditorDialog(
@@ -76,6 +83,12 @@ internal fun ImageEditorDialog(
     var overlayX by remember(source) { mutableStateOf(0.5f) }
     var overlayY by remember(source) { mutableStateOf(0.5f) }
     var overlayColor by remember(source) { mutableStateOf(android.graphics.Color.WHITE) }
+    var drawingMode by remember(source) { mutableStateOf(false) }
+    var brushColor by remember(source) { mutableStateOf(android.graphics.Color.RED) }
+    var brushWidth by remember(source) { mutableStateOf(0.012f) }
+    var strokes by remember(source) { mutableStateOf<List<EditorStroke>>(emptyList()) }
+    var redoStrokes by remember(source) { mutableStateOf<List<EditorStroke>>(emptyList()) }
+    var activeStroke by remember(source) { mutableStateOf<EditorStroke?>(null) }
     var loading by remember(source) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -95,7 +108,7 @@ internal fun ImageEditorDialog(
         error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor) }
+                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) }
             }
             saving = false
             result.onSuccess { onSaved(source) }
@@ -151,10 +164,10 @@ internal fun ImageEditorDialog(
         if (original == null) error = "No se pudo abrir esta imagen para editarla."
     }
 
-    LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor) {
+    LaunchedEffect(original, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) {
         val bitmap = original ?: return@LaunchedEffect
         val nextPreview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor)
+            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes)
         }
         val previousPreview = preview
         preview = nextPreview
@@ -173,11 +186,39 @@ internal fun ImageEditorDialog(
             ) {
                 when {
                     loading || saving -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    preview != null -> Image(
-                        bitmap = preview!!.asImageBitmap(),
-                        contentDescription = "Vista previa de la edición",
-                        modifier = Modifier.fillMaxWidth().height(220.dp)
-                    )
+                    preview != null -> Box(Modifier.fillMaxWidth().height(220.dp)) {
+                        Image(bitmap = preview!!.asImageBitmap(), contentDescription = "Vista previa de la edición", modifier = Modifier.fillMaxWidth().height(220.dp))
+                        Canvas(
+                            modifier = Modifier.fillMaxWidth().height(220.dp).then(
+                                if (drawingMode && !loading && !saving) Modifier.pointerInput(drawingMode, brushColor, brushWidth) {
+                                    detectDragGestures(
+                                        onDragStart = { point ->
+                                            activeStroke = EditorStroke(listOf((point.x / size.width).coerceIn(0f, 1f) to (point.y / size.height).coerceIn(0f, 1f)), brushColor, brushWidth)
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            activeStroke = activeStroke?.let { stroke -> stroke.copy(points = stroke.points + ((change.position.x / size.width).coerceIn(0f, 1f) to (change.position.y / size.height).coerceIn(0f, 1f))) }
+                                        },
+                                        onDragEnd = {
+                                            activeStroke?.let { strokes = strokes + it; redoStrokes = emptyList() }
+                                            activeStroke = null
+                                        },
+                                        onDragCancel = { activeStroke = null }
+                                    )
+                                } else Modifier
+                            )
+                        ) {
+                            (strokes + listOfNotNull(activeStroke)).forEach { stroke ->
+                                stroke.points.zipWithNext().forEach { (start, end) ->
+                                    drawLine(androidx.compose.ui.graphics.Color(stroke.color), Offset(start.first * size.width, start.second * size.height), Offset(end.first * size.width, end.second * size.height), stroke.width * minOf(size.width, size.height), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                }
+                                if (stroke.points.size == 1) {
+                                    val point = stroke.points.first()
+                                    drawCircle(androidx.compose.ui.graphics.Color(stroke.color), stroke.width * minOf(size.width, size.height) / 2f, Offset(point.first * size.width, point.second * size.height))
+                                }
+                            }
+                        }
+                    }
                     error != null -> Text(error!!)
                 }
                 Text("Recorte", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
@@ -197,6 +238,19 @@ internal fun ImageEditorDialog(
                 EditorSlider("Brillo", brightness, -0.35f..0.35f, { brightness = it }, !loading && !saving)
                 EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving)
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
+                Text("Dibujo libre", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { drawingMode = !drawingMode }, enabled = !loading && !saving) { Text(if (drawingMode) "Terminar dibujo" else "Dibujar") }
+                    TextButton(onClick = { strokes.lastOrNull()?.let { redoStrokes = redoStrokes + it; strokes = strokes.dropLast(1) } }, enabled = !loading && !saving && strokes.isNotEmpty()) { Text("Deshacer trazo") }
+                    TextButton(onClick = { redoStrokes.lastOrNull()?.let { strokes = strokes + it; redoStrokes = redoStrokes.dropLast(1) } }, enabled = !loading && !saving && redoStrokes.isNotEmpty()) { Text("Rehacer trazo") }
+                }
+                EditorSlider("Grosor del trazo", brushWidth, 0.003f..0.04f, { brushWidth = it }, !loading && !saving)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(android.graphics.Color.WHITE, android.graphics.Color.BLACK, android.graphics.Color.YELLOW, android.graphics.Color.RED, android.graphics.Color.CYAN).forEach { color ->
+                        TextButton(onClick = { brushColor = color }, enabled = !loading && !saving) { Text(if (brushColor == color) "●" else "○", color = androidx.compose.ui.graphics.Color(color)) }
+                    }
+                }
+                Text("Activa Dibujar y arrastra el dedo sobre la imagen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Texto sobre la imagen", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 OutlinedTextField(value = overlayText, onValueChange = { previousOverlayText = overlayText; overlayText = it.take(160); redoOverlayText = null }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -301,7 +355,8 @@ private fun renderEditedBitmap(
     overlayScale: Float,
     overlayX: Float,
     overlayY: Float,
-    overlayColor: Int
+    overlayColor: Int,
+    strokes: List<EditorStroke>
 ): Bitmap {
     val cropped = centerCrop(source, cropRatio)
     val matrix = Matrix().apply {
@@ -324,6 +379,26 @@ private fun renderEditedBitmap(
     val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
     canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(color) })
+    strokes.forEach { stroke ->
+        val points = stroke.points
+        val path = android.graphics.Path()
+        points.forEachIndexed { index, point ->
+            val x = point.first * output.width
+            val y = point.second * output.height
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = stroke.color
+            style = if (points.size == 1) Paint.Style.FILL else Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = stroke.width * minOf(output.width, output.height)
+        }
+        if (points.size == 1) {
+            val point = points.first()
+            canvas.drawCircle(point.first * output.width, point.second * output.height, paint.strokeWidth / 2f, paint)
+        } else if (points.isNotEmpty()) canvas.drawPath(path, paint)
+    }
     if (overlayText.isNotBlank()) {
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = android.graphics.Color.WHITE
@@ -358,7 +433,8 @@ private fun saveEditedOverOriginal(
     overlayScale: Float,
     overlayX: Float,
     overlayY: Float,
-    overlayColor: Int
+    overlayColor: Int,
+    strokes: List<EditorStroke>
 ): Uri {
     val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor)
     try {
