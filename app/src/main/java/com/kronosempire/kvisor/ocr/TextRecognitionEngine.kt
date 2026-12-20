@@ -2,6 +2,7 @@ package com.kronosempire.kvisor.ocr
 
 import android.content.Context
 import android.net.Uri
+import android.provider.MediaStore
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -10,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.util.LinkedHashMap
 import kotlin.coroutines.resumeWithException
 
 /**
@@ -17,9 +19,17 @@ import kotlin.coroutines.resumeWithException
  * so cancelling a viewer request cannot leak the ML Kit client.
  */
 class TextRecognitionEngine {
+    private val cache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > 128
+    }
+
 
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun recognize(context: Context, uri: Uri): String? {
+        val cacheKey = withContext(Dispatchers.IO) { buildCacheKey(context, uri) }
+        synchronized(cache) { cache[cacheKey] }?.let { return it }
+
         val input = withContext(Dispatchers.IO) {
             InputImage.fromFilePath(context, uri)
         }
@@ -36,7 +46,9 @@ class TextRecognitionEngine {
             try {
                 recognizer.process(input)
                     .addOnSuccessListener { result ->
-                        val token = continuation.tryResume(result.text.takeIf { it.isNotBlank() })
+                        val recognized = result.text.takeIf { it.isNotBlank() }
+                        if (recognized != null) synchronized(cache) { cache[cacheKey] = recognized }
+                        val token = continuation.tryResume(recognized)
                         if (token != null) continuation.completeResume(token)
                         closeRecognizer()
                     }
@@ -51,5 +63,20 @@ class TextRecognitionEngine {
                 closeRecognizer()
             }
         }
+    }
+
+    private fun buildCacheKey(context: Context, uri: Uri): String {
+        val modified = runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DATE_MODIFIED),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+            } ?: 0L
+        }.getOrDefault(0L)
+        return "$uri#$modified"
     }
 }
