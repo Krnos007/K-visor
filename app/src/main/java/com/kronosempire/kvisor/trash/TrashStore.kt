@@ -95,7 +95,12 @@ class TrashStore private constructor(context: Context) : SQLiteOpenHelper(
                 }
             }
             // Verify the encrypted archive can be decrypted before touching the source.
-            openDecrypted(target).use { input ->\n                val buffer = ByteArray(8192)\n                var total = 0L\n                while (true) { val read = input.read(buffer); if (read < 0) break; total += read }\n                if (total == 0L) throw IllegalStateException("La imagen está vacía o no se pudo verificar")\n            }
+            openDecrypted(target).use { input ->
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) { val read = input.read(buffer); if (read < 0) break; total += read }
+                if (total == 0L) throw IllegalStateException("La imagen está vacía o no se pudo verificar")
+            }
             val values = ContentValues().apply {
                 put("id", id)
                 put("original_uri", uri.toString())
