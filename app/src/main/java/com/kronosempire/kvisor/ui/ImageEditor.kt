@@ -60,6 +60,76 @@ import java.util.Locale
 
 private data class EditorStroke(val points: List<Pair<Float, Float>>, val color: Int, val width: Float)
 
+private fun distanceSquaredToSegment(
+    point: Pair<Float, Float>,
+    start: Pair<Float, Float>,
+    end: Pair<Float, Float>
+): Float {
+    val dx = end.first - start.first
+    val dy = end.second - start.second
+    val lengthSquared = dx * dx + dy * dy
+    if (lengthSquared <= 0.0000001f) {
+        val px = point.first - start.first
+        val py = point.second - start.second
+        return px * px + py * py
+    }
+    val t = (((point.first - start.first) * dx + (point.second - start.second) * dy) / lengthSquared).coerceIn(0f, 1f)
+    val px = point.first - (start.first + t * dx)
+    val py = point.second - (start.second + t * dy)
+    return px * px + py * py
+}
+
+private fun segmentsIntersect(
+    a: Pair<Float, Float>, b: Pair<Float, Float>,
+    c: Pair<Float, Float>, d: Pair<Float, Float>
+): Boolean {
+    fun orientation(p: Pair<Float, Float>, q: Pair<Float, Float>, r: Pair<Float, Float>): Float =
+        (q.first - p.first) * (r.second - p.second) - (q.second - p.second) * (r.first - p.first)
+    val o1 = orientation(a, b, c)
+    val o2 = orientation(a, b, d)
+    val o3 = orientation(c, d, a)
+    val o4 = orientation(c, d, b)
+    return ((o1 <= 0f && o2 >= 0f) || (o1 >= 0f && o2 <= 0f)) &&
+        ((o3 <= 0f && o4 >= 0f) || (o3 >= 0f && o4 <= 0f))
+}
+
+private fun strokeTouchesEraser(
+    stroke: EditorStroke,
+    eraserPoints: List<Pair<Float, Float>>,
+    radius: Float,
+    imageWidth: Int,
+    imageHeight: Int
+): Boolean {
+    if (stroke.points.isEmpty() || eraserPoints.isEmpty()) return false
+    val scale = minOf(imageWidth, imageHeight).toFloat().coerceAtLeast(1f)
+    fun metric(point: Pair<Float, Float>) =
+        (point.first * imageWidth / scale) to (point.second * imageHeight / scale)
+    val strokePoints = stroke.points.map(::metric)
+    val eraser = eraserPoints.map(::metric)
+    val radiusSquared = radius * radius
+
+    if (strokePoints.size == 1) {
+        val point = strokePoints.first()
+        if (eraser.size == 1) {
+            val dx = point.first - eraser[0].first
+            val dy = point.second - eraser[0].second
+            return dx * dx + dy * dy <= radiusSquared
+        }
+        return eraser.zipWithNext().any { (a, b) -> distanceSquaredToSegment(point, a, b) <= radiusSquared }
+    }
+
+    val eraserSegments = if (eraser.size == 1) listOf(eraser.first() to eraser.first()) else eraser.zipWithNext()
+    return strokePoints.zipWithNext().any { (a, b) ->
+        eraserSegments.any { (c, d) ->
+            segmentsIntersect(a, b, c, d) ||
+                distanceSquaredToSegment(a, c, d) <= radiusSquared ||
+                distanceSquaredToSegment(b, c, d) <= radiusSquared ||
+                distanceSquaredToSegment(c, a, b) <= radiusSquared ||
+                distanceSquaredToSegment(d, a, b) <= radiusSquared
+        }
+    }
+}
+
 @Composable
 internal fun ImageEditorDialog(
     source: Uri,
@@ -221,15 +291,15 @@ internal fun ImageEditorDialog(
                                         },
                                         onDragEnd = {
                                             if (eraserMode && activeEraserPoints.isNotEmpty()) {
-                                                val radius = brushWidth * 2f
-                                                val erased = strokes.filter { stroke ->
-                                                    stroke.points.any { point ->
-                                                        activeEraserPoints.any { eraserPoint ->
-                                                            val dx = point.first - eraserPoint.first
-                                                            val dy = point.second - eraserPoint.second
-                                                            dx * dx + dy * dy <= radius * radius
-                                                        }
-                                                    }
+                                                val image = preview
+                                                val erased = if (image == null) emptyList() else strokes.filter { stroke ->
+                                                    strokeTouchesEraser(
+                                                        stroke = stroke,
+                                                        eraserPoints = activeEraserPoints,
+                                                        radius = brushWidth * 2f,
+                                                        imageWidth = image.width,
+                                                        imageHeight = image.height
+                                                    )
                                                 }
                                                 if (erased.isNotEmpty()) {
                                                     strokes = strokes.filterNot { it in erased }
@@ -297,7 +367,7 @@ internal fun ImageEditorDialog(
                         TextButton(onClick = { brushColor = color }, enabled = !loading && !saving) { Text(if (brushColor == color) "●" else "○", color = androidx.compose.ui.graphics.Color(color)) }
                     }
                 }
-                Text(if (eraserMode) "Borrador activo: elimina los trazos completos que toca. Puedes recuperarlos con Rehacer." else "Activa Dibujar y arrastra el dedo sobre la imagen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                Text(if (eraserMode) "Borrador activo: elimina trazos completos incluso si rozas un segmento. Puedes recuperarlos con Rehacer." else "Activa Dibujar y arrastra el dedo sobre la imagen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Texto sobre la imagen", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 OutlinedTextField(value = overlayText, onValueChange = { previousOverlayText = overlayText; overlayText = it.take(160); redoOverlayText = null }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
