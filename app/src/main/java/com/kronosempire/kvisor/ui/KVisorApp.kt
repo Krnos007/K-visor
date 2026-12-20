@@ -333,21 +333,21 @@ fun KVisorApp(
                             val timestamp = image.dateTaken.takeIf { it > 0L } ?: image.dateAdded * 1000L
                             if (timestamp > 0L) Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().toString() else "Sin fecha"
                         }.toSortedMap(compareByDescending { it })
-                        val yearGroups = dayGroups.entries.groupBy { (dayKey, _) -> dayKey.take(4) }
+                        val yearGroups = dayGroups.entries.groupBy { (dayKey, _) -> if (dayKey == "Sin fecha") "Sin fecha" else dayKey.take(4) }
                         yearGroups.toSortedMap(compareByDescending { it }).forEach { (year, yearEntries) ->
                             val yearImages = yearEntries.flatMap { it.value }
                             item(span = { GridItemSpan(maxLineSpan) }, key = "year:$year") {
                                 Text(
-                                    "Año $year · ${yearImages.size} imágenes · Cámara ${yearImages.count { it.isCameraPhoto() }} · Capturas ${yearImages.count { it.isScreenshot() }}",
+                                    "${if (year == "Sin fecha") year else "Año $year"} · ${yearImages.size} imágenes · Cámara ${yearImages.count { it.isCameraPhoto() }} · Capturas ${yearImages.count { it.isScreenshot() }} · Favoritos ${yearImages.count { it.uri.toString() in favoriteUris }}",
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
                                     style = MaterialTheme.typography.titleMedium
                                 )
                             }
-                            yearEntries.groupBy { it.key.take(7) }.toSortedMap(compareByDescending { it }).forEach { (monthKey, monthEntries) ->
+                            yearEntries.groupBy { if (it.key == "Sin fecha") "Sin fecha" else it.key.take(7) }.toSortedMap(compareByDescending { it }).forEach { (monthKey, monthEntries) ->
                                 val monthImages = monthEntries.flatMap { it.value }
                                 item(span = { GridItemSpan(maxLineSpan) }, key = "month:$monthKey") {
                                     val monthDate = runCatching { java.time.YearMonth.parse(monthKey) }.getOrNull()
-                                    val monthLabel = monthDate?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: monthKey
+                                    val monthLabel = if (monthKey == "Sin fecha") "Fecha no disponible" else monthDate?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es")))?.replaceFirstChar { it.uppercase() } ?: monthKey
                                     Text(
                                         "$monthLabel · ${monthImages.size} imágenes · Cámara ${monthImages.count { it.isCameraPhoto() }} · Capturas ${monthImages.count { it.isScreenshot() }} · Favoritos ${monthImages.count { it.uri.toString() in favoriteUris }}",
                                         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 5.dp, bottom = 7.dp),
