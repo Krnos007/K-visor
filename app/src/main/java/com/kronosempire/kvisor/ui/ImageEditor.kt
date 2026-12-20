@@ -97,13 +97,35 @@ internal fun ImageEditorDialog(
     LaunchedEffect(source) {
         loading = true
         original = withContext(Dispatchers.IO) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(source)?.use { input ->
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(source)?.use { it2 -> BitmapFactory.decodeStream(it2, null, bounds) }
-                val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
-                val sample = (maxDimension / 4096).coerceAtLeast(1)
-                val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                BitmapFactory.decodeStream(input, null, options)
+                BitmapFactory.decodeStream(input, null, bounds)
+            }
+            val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
+            if (maxDimension <= 0) return@withContext null
+            val sample = (maxDimension / 4096).coerceAtLeast(1)
+            val decoded = context.contentResolver.openInputStream(source)?.use { input ->
+                BitmapFactory.decodeStream(
+                    input,
+                    null,
+                    BitmapFactory.Options().apply { inSampleSize = sample }
+                )
+            } ?: return@withContext null
+
+            // Normalize camera orientation before showing or editing pixels.
+            val exif = context.contentResolver.openInputStream(source)?.use { input ->
+                androidx.exifinterface.media.ExifInterface(input)
+            }
+            val degrees = exif?.rotationDegrees ?: 0
+            val flipped = exif?.isFlipped ?: false
+            if (degrees == 0 && !flipped) decoded
+            else {
+                val matrix = Matrix().apply {
+                    if (degrees != 0) postRotate(degrees.toFloat())
+                    if (flipped) postScale(-1f, 1f)
+                }
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                    .also { if (it !== decoded) decoded.recycle() }
             }
         }
         loading = false
