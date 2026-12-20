@@ -85,12 +85,21 @@ private fun segmentsIntersect(
 ): Boolean {
     fun orientation(p: Pair<Float, Float>, q: Pair<Float, Float>, r: Pair<Float, Float>): Float =
         (q.first - p.first) * (r.second - p.second) - (q.second - p.second) * (r.first - p.first)
+    fun onSegment(p: Pair<Float, Float>, q: Pair<Float, Float>, r: Pair<Float, Float>): Boolean =
+        q.first <= maxOf(p.first, r.first) + 0.000001f &&
+            q.first + 0.000001f >= minOf(p.first, r.first) &&
+            q.second <= maxOf(p.second, r.second) + 0.000001f &&
+            q.second + 0.000001f >= minOf(p.second, r.second)
     val o1 = orientation(a, b, c)
     val o2 = orientation(a, b, d)
     val o3 = orientation(c, d, a)
     val o4 = orientation(c, d, b)
-    return ((o1 <= 0f && o2 >= 0f) || (o1 >= 0f && o2 <= 0f)) &&
-        ((o3 <= 0f && o4 >= 0f) || (o3 >= 0f && o4 <= 0f))
+    if (((o1 > 0f && o2 < 0f) || (o1 < 0f && o2 > 0f)) &&
+        ((o3 > 0f && o4 < 0f) || (o3 < 0f && o4 > 0f))) return true
+    return (kotlin.math.abs(o1) <= 0.000001f && onSegment(a, c, b)) ||
+        (kotlin.math.abs(o2) <= 0.000001f && onSegment(a, d, b)) ||
+        (kotlin.math.abs(o3) <= 0.000001f && onSegment(c, a, d)) ||
+        (kotlin.math.abs(o4) <= 0.000001f && onSegment(c, b, d))
 }
 
 private fun strokeTouchesEraser(
