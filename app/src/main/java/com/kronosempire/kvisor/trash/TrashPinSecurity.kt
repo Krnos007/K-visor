@@ -22,11 +22,22 @@ class TrashPinSecurity(context: Context) {
     }
 
     fun verifyPin(pin: String): Boolean {
-        if (pin.length !in 6..12 || !pin.all(Char::isDigit)) return false
+        if (lockoutRemainingMillis() > 0L || pin.length !in 6..12 || !pin.all(Char::isDigit)) return false
         val salt = prefs.getString("pin_salt", null)?.fromHex() ?: return false
         val expected = prefs.getString("pin_hash", null)?.fromHex() ?: return false
-        return MessageDigest.isEqual(expected, derive(pin, salt))
+        val valid = MessageDigest.isEqual(expected, derive(pin, salt))
+        if (valid) {
+            prefs.edit().remove("pin_failures").remove("pin_lock_until").apply()
+        } else {
+            val failures = prefs.getInt("pin_failures", 0) + 1
+            if (failures >= 5) prefs.edit().putInt("pin_failures", 0).putLong("pin_lock_until", System.currentTimeMillis() + 60_000L).apply()
+            else prefs.edit().putInt("pin_failures", failures).apply()
+        }
+        return valid
     }
+
+    fun lockoutRemainingMillis(): Long =
+        (prefs.getLong("pin_lock_until", 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
 
     private fun derive(pin: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(pin.toCharArray(), salt, 180_000, 256)
