@@ -3,12 +3,12 @@ package com.kronosempire.kvisor
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateListOf
 import com.kronosempire.kvisor.ui.KVisorApp
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val incomingUris = mutableStateListOf<Uri>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
