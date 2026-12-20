@@ -998,8 +998,7 @@ private fun ImageViewer(
                         addTag("ISO", androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
                         addTag("Distancia focal", androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH)
                         addTag("Flash", androidx.exifinterface.media.ExifInterface.TAG_FLASH)
-                        val coordinates = FloatArray(2)
-                        if (exif.latLong?.let { coordinates[0] = it[0]; coordinates[1] = it[1]; true } == true) {
+                        exif.latLong?.let { coordinates ->
                             put("Coordenadas GPS", String.format(Locale.US, "%.5f, %.5f", coordinates[0], coordinates[1]))
                         }
                     }
