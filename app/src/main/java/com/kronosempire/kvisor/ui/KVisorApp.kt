@@ -639,7 +639,7 @@ fun KVisorApp(
                 TextButton(onClick = {
                     if (trashPin.verifyPin(pinDraft)) {
                         pinDraft = ""; pinError = ""; showPinEntry = false; showTrash = true; refreshTrash()
-                    } else pinError = "PIN incorrecto"
+                    } else {\n                        val waitSeconds = (trashPin.lockoutRemainingMillis() + 999L) / 1000L\n                        pinError = if (waitSeconds > 0L) "Bloqueado temporalmente. Intenta en $waitSeconds s" else "PIN incorrecto"\n                    }
                 }) { Text("Desbloquear") }
             },
             dismissButton = {
