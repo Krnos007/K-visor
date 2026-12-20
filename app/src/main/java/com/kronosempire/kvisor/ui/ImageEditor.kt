@@ -334,13 +334,15 @@ internal fun ImageEditorDialog(
                                 val fitHeight = image.height * fitScale
                                 val offsetX = (size.width - fitWidth) / 2f
                                 val offsetY = (size.height - fitHeight) / 2f
-                                (strokes + listOfNotNull(activeStroke)).forEach { stroke ->
-                                    stroke.points.zipWithNext().forEach { (start, end) ->
-                                        drawLine(androidx.compose.ui.graphics.Color(stroke.color), Offset(offsetX + start.first * fitWidth, offsetY + start.second * fitHeight), Offset(offsetX + end.first * fitWidth, offsetY + end.second * fitHeight), stroke.width * minOf(fitWidth, fitHeight), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                                    }
-                                    if (stroke.points.size == 1) {
-                                        val point = stroke.points.first()
-                                        drawCircle(androidx.compose.ui.graphics.Color(stroke.color), stroke.width * minOf(fitWidth, fitHeight) / 2f, Offset(offsetX + point.first * fitWidth, offsetY + point.second * fitHeight))
+                                if (!showOriginalPreview) {
+                                    (strokes + listOfNotNull(activeStroke)).forEach { stroke ->
+                                        stroke.points.zipWithNext().forEach { (start, end) ->
+                                            drawLine(androidx.compose.ui.graphics.Color(stroke.color), Offset(offsetX + start.first * fitWidth, offsetY + start.second * fitHeight), Offset(offsetX + end.first * fitWidth, offsetY + end.second * fitHeight), stroke.width * minOf(fitWidth, fitHeight), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                        }
+                                        if (stroke.points.size == 1) {
+                                            val point = stroke.points.first()
+                                            drawCircle(androidx.compose.ui.graphics.Color(stroke.color), stroke.width * minOf(fitWidth, fitHeight) / 2f, Offset(offsetX + point.first * fitWidth, offsetY + point.second * fitHeight))
+                                        }
                                     }
                                 }
                             }
