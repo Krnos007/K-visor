@@ -70,6 +70,7 @@ import com.kronosempire.kvisor.ocr.OcrTextStore
 import com.kronosempire.kvisor.ocr.TextRecognitionEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private data class GalleryImage(
@@ -145,8 +146,10 @@ fun KVisorApp(
         if (searchQuery.isBlank()) {
             ocrMatchedUris = emptySet()
         } else {
+            delay(250)
+            val query = searchQuery.trim()
             val matches = withContext(Dispatchers.IO) {
-                runCatching { ocrTextStore.searchUris(searchQuery) }.getOrDefault(emptySet())
+                runCatching { ocrTextStore.searchUris(query) }.getOrDefault(emptySet())
             }
             ocrMatchedUris = matches
         }
