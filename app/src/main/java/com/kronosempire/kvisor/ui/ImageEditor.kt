@@ -701,11 +701,15 @@ private fun saveEditedOverOriginal(
     try {
         // Preserve the exact source bytes before attempting any overwrite.
         OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
-        val mimeType = context.contentResolver.getType(sourceUri)?.lowercase(Locale.ROOT).orEmpty()
+        val mimeType = context.contentResolver.getType(sourceUri)?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        // Never write JPEG bytes into an unsupported container (for example
+        // GIF, HEIC, AVIF or an unknown provider type). Keep the source intact
+        // and let the user choose the always-JPEG "Guardar copia" path.
         val format = when (mimeType) {
+            "image/jpeg", "image/jpg" -> Bitmap.CompressFormat.JPEG
             "image/png" -> Bitmap.CompressFormat.PNG
             "image/webp" -> Bitmap.CompressFormat.WEBP
-            else -> Bitmap.CompressFormat.JPEG
+            else -> error("Este formato no admite reemplazo seguro desde K-visor. El original permanece intacto; utiliza «Guardar copia».")
         }
         val output = context.contentResolver.openOutputStream(sourceUri, "wt")
             ?: error("Android no permitió modificar esta imagen. Usa «Guardar copia» si no permite la edición.")
