@@ -117,26 +117,44 @@ internal fun ImageEditorDialog(
                 EditorSlider("Brillo", brightness, -0.35f..0.35f, { brightness = it }, !loading && !saving)
                 EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving)
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
-                Text("Se guardará una copia nueva; el original no se modifica.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                Text("Guardar reemplaza la imagen actual conservando una copia original recuperable. Guardar copia crea otro archivo.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = !loading && !saving && original != null,
-                onClick = {
-                    val bitmap = original ?: return@TextButton
-                    saving = true
-                    error = null
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    enabled = !loading && !saving && original != null,
+                    onClick = {
+                        val bitmap = original ?: return@TextButton
+                        saving = true
+                        error = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation) }
+                            }
+                            saving = false
+                            result.onSuccess { onSaved(source) }
+                                .onFailure { error = it.message ?: "No se pudo guardar sobre el original." }
                         }
-                        saving = false
-                        result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
                     }
-                }
-            ) { Text(if (saving) "Guardando…" else "Guardar copia") }
+                ) { Text(if (saving) "Guardando…" else "Guardar") }
+                TextButton(
+                    enabled = !loading && !saving && original != null,
+                    onClick = {
+                        val bitmap = original ?: return@TextButton
+                        saving = true
+                        error = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, brightness, contrast, saturation) }
+                            }
+                            saving = false
+                            result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
+                        }
+                    }
+                ) { Text("Guardar copia") }
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancelar") } }
     )
@@ -206,6 +224,39 @@ private fun renderEditedBitmap(
     Canvas(output).drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(color) })
     if (rotated !== source && !rotated.isRecycled) rotated.recycle()
     return output
+}
+
+private fun saveEditedOverOriginal(
+    context: Context,
+    sourceUri: Uri,
+    source: Bitmap,
+    rotation: Int,
+    straighten: Float,
+    cropRatio: Float?,
+    brightness: Float,
+    contrast: Float,
+    saturation: Float
+): Uri {
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, brightness, contrast, saturation)
+    try {
+        // Preserve the exact source bytes before attempting any overwrite.
+        OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
+        val mimeType = context.contentResolver.getType(sourceUri)?.lowercase(Locale.ROOT).orEmpty()
+        val format = when (mimeType) {
+            "image/png" -> Bitmap.CompressFormat.PNG
+            "image/webp" -> Bitmap.CompressFormat.WEBP
+            else -> Bitmap.CompressFormat.JPEG
+        }
+        val output = context.contentResolver.openOutputStream(sourceUri, "wt")
+            ?: error("Android no permitió modificar esta imagen. Usa «Guardar copia» si no permite la edición.")
+        output.use { stream ->
+            check(edited.compress(format, 95, stream)) { "No se pudo escribir la imagen modificada." }
+            stream.flush()
+        }
+        return sourceUri
+    } finally {
+        if (!edited.isRecycled) edited.recycle()
+    }
 }
 
 private fun saveEditedCopy(
