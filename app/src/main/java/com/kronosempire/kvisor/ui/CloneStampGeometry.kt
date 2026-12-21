@@ -33,10 +33,10 @@ internal fun buildCloneStampSamples(
         val sx = (sourceX + tx - first.first).coerceIn(0f, 1f)
         val sy = (sourceY + ty - first.second).coerceIn(0f, 1f)
         val sample = CloneStampSample(
-            (sx * (imageWidth - 1)).toInt(),
-            (sy * (imageHeight - 1)).toInt(),
-            (tx * (imageWidth - 1)).toInt(),
-            (ty * (imageHeight - 1)).toInt()
+            (sx * imageWidth).toInt().coerceIn(0, imageWidth - 1),
+            (sy * imageHeight).toInt().coerceIn(0, imageHeight - 1),
+            (tx * imageWidth).toInt().coerceIn(0, imageWidth - 1),
+            (ty * imageHeight).toInt().coerceIn(0, imageHeight - 1)
         )
         if (result.lastOrNull() != sample) result += sample
     }
