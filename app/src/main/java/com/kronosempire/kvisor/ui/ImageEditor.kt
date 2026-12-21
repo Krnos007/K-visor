@@ -861,16 +861,6 @@ private suspend fun detectOcrRegions(bitmap: Bitmap): List<OcrTextRegion> =
         }
     }
 
-private fun mixChannel(a: Int, b: Int, t: Float): Int =
-    (a + (b - a) * t).toInt().coerceIn(0, 255)
-
-private fun mixColor(a: Int, b: Int, t: Float): Int = android.graphics.Color.argb(
-    mixChannel(android.graphics.Color.alpha(a), android.graphics.Color.alpha(b), t),
-    mixChannel(android.graphics.Color.red(a), android.graphics.Color.red(b), t),
-    mixChannel(android.graphics.Color.green(a), android.graphics.Color.green(b), t),
-    mixChannel(android.graphics.Color.blue(a), android.graphics.Color.blue(b), t)
-)
-
 /** Reconstructs an OCR line from edge samples using one scanline buffer to limit peak memory. */
 private fun reconstructOcrBackground(bitmap: Bitmap, region: OcrTextRegion) {
     val margin = (minOf(bitmap.width, bitmap.height) * 0.0025f).toInt().coerceAtLeast(2)
@@ -895,16 +885,27 @@ private fun reconstructOcrBackground(bitmap: Bitmap, region: OcrTextRegion) {
     bitmap.getPixels(bottomColors, 0, width, left, sampleBottomY, width, 1)
     bitmap.getPixels(leftColors, 0, 1, sampleLeftX, top, 1, height)
     bitmap.getPixels(rightColors, 0, 1, sampleRightX, top, 1, height)
+    val topLeft = topColors.first()
+    val topRight = topColors.last()
+    val bottomLeft = bottomColors.first()
+    val bottomRight = bottomColors.last()
     val row = IntArray(width)
     for (y in 0 until height) {
         val ty = y.toFloat() / (height - 1).coerceAtLeast(1)
-        val edgeLeft = leftColors[y]
-        val edgeRight = rightColors[y]
         for (x in 0 until width) {
             val tx = x.toFloat() / (width - 1).coerceAtLeast(1)
-            val horizontal = mixColor(edgeLeft, edgeRight, tx)
-            val vertical = mixColor(topColors[x], bottomColors[x], ty)
-            row[x] = mixColor(horizontal, vertical, 0.5f)
+            row[x] = interpolateOcrBackgroundColor(
+                top = topColors[x],
+                bottom = bottomColors[x],
+                left = leftColors[y],
+                right = rightColors[y],
+                topLeft = topLeft,
+                topRight = topRight,
+                bottomLeft = bottomLeft,
+                bottomRight = bottomRight,
+                x = tx,
+                y = ty
+            )
         }
         bitmap.setPixels(row, 0, width, left, top + y, width, 1)
     }
