@@ -61,6 +61,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -299,6 +301,9 @@ internal fun ImageEditorDialog(
     // Preview rendering and saving both read the same source bitmap. Defer
     // recycling until every background operation has released its lease.
     val activeBitmapTasks = remember(source) { AtomicInteger(0) }
+    // Serialize full-resolution renders so rapid edits cannot allocate several
+    // large output bitmaps at the same time or race a save against a preview.
+    val bitmapRenderMutex = remember(source) { Mutex() }
 
     DisposableEffect(source) {
         onDispose {
@@ -327,7 +332,9 @@ internal fun ImageEditorDialog(
         scope.launch(NonCancellable) {
             val result = try {
                 withContext(Dispatchers.IO) {
-                    runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                    bitmapRenderMutex.withLock {
+                        runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                    }
                 }
             } finally {
                 activeSave.set(false)
@@ -455,11 +462,14 @@ internal fun ImageEditorDialog(
         try {
             // Do not interrupt synchronous bitmap work midway. If this effect is
             // superseded, discard the completed bitmap instead of publishing it.
-            withContext(NonCancellable + Dispatchers.Default) {
-                // Assign inside the non-cancellable block. If cancellation is
-                // observed while dispatching back to Main, finally can still
-                // recycle this bitmap instead of losing the returned reference.
-                nextPreview = renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
+            bitmapRenderMutex.withLock {
+                if (previewJob?.isActive == true && !editorDisposed.get()) {
+                    withContext(NonCancellable + Dispatchers.Default) {
+                        // Assign inside the non-cancellable block. If cancellation
+                        // is observed while dispatching back, finally still owns it.
+                        nextPreview = renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
+                    }
+                }
             }
             if (previewJob?.isActive == true && !editorDisposed.get()) {
                 val previousPreview = preview
@@ -882,7 +892,9 @@ internal fun ImageEditorDialog(
                         scope.launch(NonCancellable) {
                             val result = try {
                                 withContext(Dispatchers.IO) {
-                                    runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                                    bitmapRenderMutex.withLock {
+                                        runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                                    }
                                 }
                             } finally {
                                 activeSave.set(false)
