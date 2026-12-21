@@ -455,6 +455,26 @@ internal fun ImageEditorDialog(
                                             drawCircle(androidx.compose.ui.graphics.Color(stroke.color), stroke.width * minOf(fitWidth, fitHeight) / 2f, Offset(offsetX + point.first * fitWidth, offsetY + point.second * fitHeight))
                                         }
                                     }
+                                    (effects + listOfNotNull(
+                                        activeEffectPoints.takeIf { it.isNotEmpty() && effectMode != null }
+                                            ?.let { EditorEffectStroke(it, effectMode!!, brushWidth) }
+                                    )).forEach { effect ->
+                                        val maskColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f)
+                                        val width = effect.width * minOf(fitWidth, fitHeight)
+                                        effect.points.zipWithNext().forEach { (start, end) ->
+                                            drawLine(
+                                                maskColor,
+                                                Offset(offsetX + start.first * fitWidth, offsetY + start.second * fitHeight),
+                                                Offset(offsetX + end.first * fitWidth, offsetY + end.second * fitHeight),
+                                                width,
+                                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                            )
+                                        }
+                                        if (effect.points.size == 1) {
+                                            val point = effect.points.first()
+                                            drawCircle(maskColor, width / 2f, Offset(offsetX + point.first * fitWidth, offsetY + point.second * fitHeight))
+                                        }
+                                    }
                                 }
                             }
                         }
