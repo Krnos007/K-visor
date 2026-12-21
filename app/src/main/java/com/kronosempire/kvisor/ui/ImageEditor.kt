@@ -288,21 +288,34 @@ internal fun ImageEditorDialog(
     var error by remember { mutableStateOf<String?>(null) }
     val currentOriginal = rememberUpdatedState(original)
     val currentPreview = rememberUpdatedState(preview)
+    // Saving temporarily owns the source bitmap. Disposal must not recycle it
+    // until the IO operation has finished using it.
+    val editorDisposed = remember(source) { AtomicBoolean(false) }
+    val activeSave = remember(source) { AtomicBoolean(false) }
 
     DisposableEffect(source) {
         onDispose {
+            editorDisposed.set(true)
             currentPreview.value?.takeIf { !it.isRecycled }?.recycle()
-            currentOriginal.value?.takeIf { !it.isRecycled }?.recycle()
+            if (!activeSave.get()) {
+                currentOriginal.value?.takeIf { !it.isRecycled }?.recycle()
+            }
         }
     }
 
     fun persistEditedOriginal() {
         val bitmap = original ?: return
+        if (!activeSave.compareAndSet(false, true)) return
         saving = true
         error = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                }
+            } finally {
+                activeSave.set(false)
+                if (editorDisposed.get() && !bitmap.isRecycled) bitmap.recycle()
             }
             saving = false
             result.onSuccess { onSaved(source) }
@@ -791,11 +804,17 @@ internal fun ImageEditorDialog(
                     enabled = !loading && !saving && original != null,
                     onClick = {
                         val bitmap = original ?: return@TextButton
+                        if (!activeSave.compareAndSet(false, true)) return@TextButton
                         saving = true
                         error = null
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                            val result = try {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                                }
+                            } finally {
+                                activeSave.set(false)
+                                if (editorDisposed.get() && !bitmap.isRecycled) bitmap.recycle()
                             }
                             saving = false
                             result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
