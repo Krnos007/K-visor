@@ -57,12 +57,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import com.google.mlkit.vision.common.InputImage
@@ -293,20 +297,30 @@ internal fun ImageEditorDialog(
     // until the IO operation has finished using it.
     val editorDisposed = remember(source) { AtomicBoolean(false) }
     val activeSave = remember(source) { AtomicBoolean(false) }
+    // Preview rendering and saving both read the same source bitmap. Defer
+    // recycling until every background operation has released its lease.
+    val activeBitmapTasks = remember(source) { AtomicInteger(0) }
 
     DisposableEffect(source) {
         onDispose {
             editorDisposed.set(true)
             currentPreview.value?.takeIf { !it.isRecycled }?.recycle()
-            if (!activeSave.get()) {
+            if (activeBitmapTasks.get() == 0) {
                 currentOriginal.value?.takeIf { !it.isRecycled }?.recycle()
             }
+        }
+    }
+
+    fun releaseBitmapTask(bitmap: Bitmap) {
+        if (activeBitmapTasks.decrementAndGet() == 0 && editorDisposed.get() && !bitmap.isRecycled) {
+            bitmap.recycle()
         }
     }
 
     fun persistEditedOriginal() {
         val bitmap = original ?: return
         if (!activeSave.compareAndSet(false, true)) return
+        activeBitmapTasks.incrementAndGet()
         saving = true
         error = null
         // Detach the save from composition cancellation: synchronous bitmap rendering
@@ -318,7 +332,7 @@ internal fun ImageEditorDialog(
                 }
             } finally {
                 activeSave.set(false)
-                if (editorDisposed.get() && !bitmap.isRecycled) bitmap.recycle()
+                releaseBitmapTask(bitmap)
             }
             if (!editorDisposed.get()) {
                 saving = false
@@ -407,13 +421,26 @@ internal fun ImageEditorDialog(
 
     LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) {
         val bitmap = original ?: return@LaunchedEffect
-        val nextPreview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
-        }
-        val previousPreview = preview
-        preview = nextPreview
-        if (previousPreview != null && previousPreview !== nextPreview && !previousPreview.isRecycled) {
-            previousPreview.recycle()
+        val previewJob = currentCoroutineContext()[Job]
+        activeBitmapTasks.incrementAndGet()
+        var nextPreview: Bitmap? = null
+        try {
+            // Do not interrupt synchronous bitmap work midway. If this effect is
+            // superseded, discard the completed bitmap instead of publishing it.
+            nextPreview = withContext(NonCancellable + Dispatchers.Default) {
+                renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
+            }
+            if (previewJob?.isActive == true && !editorDisposed.get()) {
+                val previousPreview = preview
+                preview = nextPreview
+                if (previousPreview != null && previousPreview !== nextPreview && !previousPreview.isRecycled) {
+                    previousPreview.recycle()
+                }
+                nextPreview = null // ownership transferred to Compose state
+            }
+        } finally {
+            nextPreview?.takeIf { !it.isRecycled }?.recycle()
+            releaseBitmapTask(bitmap)
         }
     }
 
@@ -818,6 +845,7 @@ internal fun ImageEditorDialog(
                     onClick = {
                         val bitmap = original ?: return@TextButton
                         if (!activeSave.compareAndSet(false, true)) return@TextButton
+                        activeBitmapTasks.incrementAndGet()
                         saving = true
                         error = null
                         scope.launch(NonCancellable) {
@@ -827,7 +855,7 @@ internal fun ImageEditorDialog(
                                 }
                             } finally {
                                 activeSave.set(false)
-                                if (editorDisposed.get() && !bitmap.isRecycled) bitmap.recycle()
+                                releaseBitmapTask(bitmap)
                             }
                             if (!editorDisposed.get()) {
                                 saving = false
