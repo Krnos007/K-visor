@@ -448,7 +448,10 @@ internal fun ImageEditorDialog(
                                     } else detectDragGestures(
                                         onDragStart = { point ->
                                             if (cloneMode && cloneSource != null) {
-                                                activeClonePoints = listOf(normalized(point))
+                                                activeClonePoints = if (
+                                                    point.x in offsetX..(offsetX + fitWidth) &&
+                                                    point.y in offsetY..(offsetY + fitHeight)
+                                                ) listOf(normalized(point)) else emptyList()
                                                 activeStroke = null
                                                 activeEraserPoints = emptyList()
                                                 activeEffectPoints = emptyList()
