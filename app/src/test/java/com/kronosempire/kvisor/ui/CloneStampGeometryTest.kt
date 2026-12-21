@@ -3,6 +3,7 @@ package com.kronosempire.kvisor.ui
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.hypot
 
 class CloneStampGeometryTest {
     @Test
@@ -29,6 +30,12 @@ class CloneStampGeometryTest {
         assertTrue(samples.size > 20)
         assertEquals(20, samples.first().targetX)
         assertEquals(180, samples.last().targetX)
+        // Rounded pixel centers must remain close enough for the feathered
+        // brush's opaque cores to overlap along a straight stroke.
+        val maxGap = samples.zipWithNext().maxOf { (a, b) ->
+            hypot((b.targetX - a.targetX).toFloat(), (b.targetY - a.targetY).toFloat())
+        }
+        assertTrue("clone stamp spacing left a visible gap: $maxGap", maxGap <= 6f)
     }
 
     @Test
