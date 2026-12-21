@@ -301,6 +301,41 @@ internal fun ImageEditorDialog(
         shapeMode = null
         eraserMode = false
     }
+
+    fun hasPendingHistoryChange(): Boolean =
+        lastSnapshot?.let { currentSnapshot() != it } == true
+
+    fun undoEdit() {
+        val current = currentSnapshot()
+        val baseline = lastSnapshot
+        if (baseline != null && current != baseline) {
+            // Include a still-debouncing edit so Undo works immediately.
+            undoHistory = (undoHistory + baseline).takeLast(50)
+            lastSnapshot = current
+        }
+        val target = undoHistory.lastOrNull() ?: return
+        redoHistory = (redoHistory + current).takeLast(50)
+        undoHistory = undoHistory.dropLast(1)
+        lastSnapshot = target
+        applySnapshot(target)
+    }
+
+    fun redoEdit() {
+        // A fresh edit after Undo invalidates the redo branch immediately.
+        if (hasPendingHistoryChange()) {
+            val current = currentSnapshot()
+            lastSnapshot?.let { undoHistory = (undoHistory + it).takeLast(50) }
+            lastSnapshot = current
+            redoHistory = emptyList()
+            return
+        }
+        val current = currentSnapshot()
+        val target = redoHistory.lastOrNull() ?: return
+        undoHistory = (undoHistory + current).takeLast(50)
+        redoHistory = redoHistory.dropLast(1)
+        lastSnapshot = target
+        applySnapshot(target)
+    }
     var loading by remember(source) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -448,14 +483,17 @@ internal fun ImageEditorDialog(
         }
     }
 
-    // Coalesce rapid slider/drag updates into one undo step after the user pauses.
+    // Establish the baseline immediately; only subsequent edits are debounced.
+    // This keeps the first edit undoable even when the image loads quickly.
     LaunchedEffect(rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes) {
-        delay(350)
-        val current = currentSnapshot()
         val previous = lastSnapshot
         if (previous == null) {
-            lastSnapshot = current
-        } else if (current != previous) {
+            lastSnapshot = currentSnapshot()
+            return@LaunchedEffect
+        }
+        delay(350)
+        val current = currentSnapshot()
+        if (current != previous) {
             undoHistory = (undoHistory + previous).takeLast(50)
             redoHistory = emptyList()
             lastSnapshot = current
@@ -760,28 +798,14 @@ internal fun ImageEditorDialog(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         TextButton(
-                            onClick = {
-                                val target = undoHistory.lastOrNull()
-                                if (target != null) {
-                                    redoHistory = (redoHistory + currentSnapshot()).takeLast(50)
-                                    undoHistory = undoHistory.dropLast(1)
-                                    lastSnapshot = target
-                                    applySnapshot(target)
-                                }
-                            },
-                            enabled = !loading && !saving && undoHistory.isNotEmpty()
+                            onClick = { undoEdit() },
+                            enabled = !loading && !saving &&
+                                (undoHistory.isNotEmpty() || hasPendingHistoryChange())
                         ) { Text("Deshacer") }
                         TextButton(
-                            onClick = {
-                                val target = redoHistory.lastOrNull()
-                                if (target != null) {
-                                    undoHistory = (undoHistory + currentSnapshot()).takeLast(50)
-                                    redoHistory = redoHistory.dropLast(1)
-                                    lastSnapshot = target
-                                    applySnapshot(target)
-                                }
-                            },
-                            enabled = !loading && !saving && redoHistory.isNotEmpty()
+                            onClick = { redoEdit() },
+                            enabled = !loading && !saving &&
+                                redoHistory.isNotEmpty() && !hasPendingHistoryChange()
                         ) { Text("Rehacer") }
                         Spacer(Modifier.weight(1f))
                         Text("Historial: ${undoHistory.size}/50", style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
