@@ -1008,13 +1008,24 @@ private fun renderEditedBitmap(
         val radius = (stroke.width * minOf(output.width, output.height) / 2f).coerceAtLeast(1f)
         val samples = buildCloneStampSamples(stroke.source.first, stroke.source.second, stroke.points, output.width, output.height, radius)
         if (samples.isNotEmpty()) {
-            val sourceSnapshot = output.copy(Bitmap.Config.ARGB_8888, false)
+            // Snapshot only the source patch touched by this stroke, not the full image.
+            val margin = kotlin.math.ceil(radius).toInt()
+            val sourceLeft = (samples.minOf { it.sourceX } - margin).coerceIn(0, output.width - 1)
+            val sourceTop = (samples.minOf { it.sourceY } - margin).coerceIn(0, output.height - 1)
+            val sourceRight = (samples.maxOf { it.sourceX } + margin + 1).coerceIn(sourceLeft + 1, output.width)
+            val sourceBottom = (samples.maxOf { it.sourceY } + margin + 1).coerceIn(sourceTop + 1, output.height)
+            val sourceSnapshot = Bitmap.createBitmap(output, sourceLeft, sourceTop, sourceRight - sourceLeft, sourceBottom - sourceTop)
             try {
                 samples.forEach { sample ->
                     val path = android.graphics.Path().apply { addCircle(sample.targetX.toFloat(), sample.targetY.toFloat(), radius, android.graphics.Path.Direction.CW) }
                     val save = canvas.save()
                     canvas.clipPath(path)
-                    canvas.drawBitmap(sourceSnapshot, (sample.targetX - sample.sourceX).toFloat(), (sample.targetY - sample.sourceY).toFloat(), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    canvas.drawBitmap(
+                        sourceSnapshot,
+                        (sample.targetX - sample.sourceX + sourceLeft).toFloat(),
+                        (sample.targetY - sample.sourceY + sourceTop).toFloat(),
+                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    )
                     canvas.restoreToCount(save)
                 }
             } finally { sourceSnapshot.recycle() }
