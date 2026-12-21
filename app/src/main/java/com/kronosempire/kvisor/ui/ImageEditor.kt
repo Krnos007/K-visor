@@ -885,13 +885,21 @@ private fun reconstructOcrBackground(bitmap: Bitmap, region: OcrTextRegion) {
     val sampleBottomY = bottom.coerceAtMost(bitmap.height - 1)
     val sampleLeftX = (left - 1).coerceAtLeast(0)
     val sampleRightX = right.coerceAtMost(bitmap.width - 1)
-    val topColors = IntArray(width) { x -> bitmap.getPixel(left + x, sampleTopY) }
-    val bottomColors = IntArray(width) { x -> bitmap.getPixel(left + x, sampleBottomY) }
+    // Bulk-read the four boundary strips. Calling getPixel() inside the
+    // nested width × height loop crosses the Bitmap/JNI boundary per pixel.
+    val topColors = IntArray(width)
+    val bottomColors = IntArray(width)
+    val leftColors = IntArray(height)
+    val rightColors = IntArray(height)
+    bitmap.getPixels(topColors, 0, width, left, sampleTopY, width, 1)
+    bitmap.getPixels(bottomColors, 0, width, left, sampleBottomY, width, 1)
+    bitmap.getPixels(leftColors, 0, 1, sampleLeftX, top, 1, height)
+    bitmap.getPixels(rightColors, 0, 1, sampleRightX, top, 1, height)
     val row = IntArray(width)
     for (y in 0 until height) {
         val ty = y.toFloat() / (height - 1).coerceAtLeast(1)
-        val edgeLeft = bitmap.getPixel(sampleLeftX, top + y)
-        val edgeRight = bitmap.getPixel(sampleRightX, top + y)
+        val edgeLeft = leftColors[y]
+        val edgeRight = rightColors[y]
         for (x in 0 until width) {
             val tx = x.toFloat() / (width - 1).coerceAtLeast(1)
             val horizontal = mixColor(edgeLeft, edgeRight, tx)
