@@ -418,8 +418,10 @@ internal fun ImageEditorDialog(
                                             ((point.y - offsetY) / fitHeight).coerceIn(0f, 1f)
                                     if (cloneMode && cloneSourceMode) {
                                         detectTapGestures(onTap = { point ->
-                                            cloneSource = normalized(point)
-                                            cloneSourceMode = false
+                                            if (point.x in offsetX..(offsetX + fitWidth) && point.y in offsetY..(offsetY + fitHeight)) {
+                                                cloneSource = normalized(point)
+                                                cloneSourceMode = false
+                                            }
                                         })
                                     } else if (cropMode) {
                                         detectDragGestures(
