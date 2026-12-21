@@ -659,7 +659,7 @@ private fun renderEditedBitmap(
     }
     val rotated = Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, matrix, true)
     if (cropped !== source && !cropped.isRecycled) cropped.recycle()
-    val color = ColorMatrix().apply {
+    val colorMatrix = ColorMatrix().apply {
         setSaturation(saturation)
         val scale = contrast
         val translate = 128f * (1f - scale) + brightness * 255f
@@ -672,7 +672,7 @@ private fun renderEditedBitmap(
     }
     val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
-    canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(color) })
+    canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
     effects.forEach { effect ->
         if (effect.points.isEmpty()) return@forEach
         val factor = if (effect.mode == "pixelate") 22 else 6
