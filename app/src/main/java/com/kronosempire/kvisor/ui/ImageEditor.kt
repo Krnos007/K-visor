@@ -353,8 +353,12 @@ internal fun ImageEditorDialog(
 
     LaunchedEffect(source) {
         loading = true
-        original = withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val loadJob = currentCoroutineContext()[Job]
+        // Decode may execute non-interruptible native bitmap work. Keep its
+        // result inside a non-cancellable owner until it is either published
+        // to this editor or explicitly recycled as stale.
+        withContext(NonCancellable) {
+            val loadedBitmap = withContext(Dispatchers.IO) {            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(source)?.use { input ->
                 BitmapFactory.decodeStream(input, null, bounds)
             }
@@ -392,9 +396,15 @@ internal fun ImageEditorDialog(
                 if (!decoded.isRecycled) decoded.recycle()
                 throw failure
             }
+            }
+            if (loadJob?.isActive == true && !editorDisposed.get()) {
+                original = loadedBitmap
+                loading = false
+                if (loadedBitmap == null) error = "No se pudo abrir esta imagen para editarla."
+            } else {
+                loadedBitmap?.takeIf { !it.isRecycled }?.recycle()
+            }
         }
-        loading = false
-        if (original == null) error = "No se pudo abrir esta imagen para editarla."
     }
 
     // Coalesce rapid slider/drag updates into one undo step after the user pauses.
