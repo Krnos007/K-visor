@@ -247,6 +247,9 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
 
     selected?.let { item ->
         val stream = remember(item.id) { runCatching { store.openImage(item.id) }.getOrNull() }
+        DisposableEffect(stream) {
+            onDispose { runCatching { stream?.close() } }
+        }
         AlertDialog(
             onDismissRequest = { selected = null },
             title = { Text(item.displayName) },
