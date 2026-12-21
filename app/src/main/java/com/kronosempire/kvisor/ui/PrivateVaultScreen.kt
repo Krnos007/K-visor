@@ -2,6 +2,7 @@ package com.kronosempire.kvisor.ui
 
 import android.content.Context
 import android.net.Uri
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
@@ -68,6 +69,14 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     val pinSecurity = remember { VaultPinSecurity(context.applicationContext) }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(context) {
+        val window = (context as? FragmentActivity)?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     var unlocked by remember { mutableStateOf(false) }
     var needsPinSetup by remember { mutableStateOf(false) }
     var showPinEntry by remember { mutableStateOf(false) }
