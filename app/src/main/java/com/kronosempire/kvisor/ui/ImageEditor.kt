@@ -994,6 +994,7 @@ private fun renderEditedBitmap(
             (output.height / factor).coerceAtLeast(1),
             effect.mode == "blur"
         )
+        try {
         val maskPath = android.graphics.Path()
         effect.points.forEachIndexed { index, point ->
             val x = point.first * output.width
@@ -1038,7 +1039,9 @@ private fun renderEditedBitmap(
         }
         canvas.restoreToCount(layer)
         maskPaint.xfermode = null
-        if (small !== output && !small.isRecycled) small.recycle()
+        } finally {
+            if (small !== output && !small.isRecycled) small.recycle()
+        }
     }
     cloneStrokes.forEach { stroke ->
         val radius = (stroke.width * minOf(output.width, output.height) / 2f).coerceAtLeast(1f)
