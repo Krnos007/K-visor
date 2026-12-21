@@ -26,7 +26,9 @@ internal fun buildCloneStampSamples(
 ): List<CloneStampSample> {
     if (targetPoints.isEmpty() || imageWidth <= 0 || imageHeight <= 0 || brushRadiusPx <= 0f) return emptyList()
     val first = targetPoints.first()
-    val step = max(1f, brushRadiusPx * 0.4f)
+    // The feather has a fully opaque core through 78% of the radius;
+    // 0.65-radius spacing keeps that core overlapping while reducing stamp count.
+    val step = max(1f, brushRadiusPx * 0.65f)
     val result = ArrayList<CloneStampSample>()
     fun append(x: Float, y: Float) {
         val tx = x.coerceIn(0f, 1f)
