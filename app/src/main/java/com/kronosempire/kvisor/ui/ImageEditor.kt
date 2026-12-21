@@ -826,7 +826,8 @@ private fun saveEditedCopy(
     overlayX: Float,
     overlayY: Float,
     overlayColor: Int,
-    strokes: List<EditorStroke>
+    strokes: List<EditorStroke>,
+    effects: List<EditorEffectStroke>
 ): Uri {
     val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects)
     val name = "K-visor_edit_${System.currentTimeMillis()}.jpg"
