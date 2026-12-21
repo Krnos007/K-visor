@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -54,6 +57,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Unit) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val store = remember { PrivateVaultStore(context.applicationContext) }
     val vaultOcr = remember { VaultOcrEngine(context.applicationContext, store) }
     val pinSecurity = remember { VaultPinSecurity(context.applicationContext) }
@@ -73,6 +77,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     var pickerInProgress by remember { mutableStateOf(false) }
     var vaultSearch by remember { mutableStateOf("") }
     var ocrText by remember { mutableStateOf<String?>(null) }
+    var recognizedText by remember { mutableStateOf<String?>(null) }
     var ocrBusy by remember { mutableStateOf(false) }
     var ocrMatches by remember { mutableStateOf<Set<String>>(emptySet()) }
     val filteredItems = remember(items, vaultSearch, ocrMatches) {
@@ -154,6 +159,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                 items = emptyList()
                 selected = null
                 ocrText = null
+                recognizedText = null
                 ocrMatches = emptySet()
                 vaultSearch = ""
                 pendingDelete = null
@@ -192,7 +198,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                     importLauncher.launch("image/*")
                 }, enabled = !busy) { Text("Importar imagen") }
             }
-            OutlinedTextField(value = vaultSearch, onValueChange = { vaultSearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Buscar por nombre") })
+            OutlinedTextField(value = vaultSearch, onValueChange = { vaultSearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Buscar por nombre o texto reconocido") }, supportingText = { Text("El texto OCR debe haberse reconocido previamente en cada imagen.") })
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (busy && items.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -274,7 +280,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
             onDispose { runCatching { stream?.close() } }
         }
         AlertDialog(
-            onDismissRequest = { selected = null; ocrText = null },
+            onDismissRequest = { selected = null; ocrText = null; recognizedText = null },
             title = { Text(item.displayName) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -282,20 +288,30 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                     else Text("No se pudo abrir la imagen cifrada.", color = MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = {
-                            ocrBusy = true; ocrText = null
+                            ocrBusy = true; ocrText = null; recognizedText = null
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) { runCatching { vaultOcr.recognize(item.id) } }
-                                result.onSuccess { ocrText = it ?: "No se encontró texto en esta imagen." }
-                                    .onFailure { ocrText = "No se pudo reconocer el texto: " + (it.message ?: "error") }
+                                result.onSuccess { text ->
+                                    recognizedText = text
+                                    ocrText = text ?: "No se encontró texto en esta imagen."
+                                }.onFailure { failure ->
+                                    recognizedText = null
+                                    ocrText = "No se pudo reconocer el texto: " + (failure.message ?: "error")
+                                }
                                 ocrBusy = false
                             }
                         }, enabled = !ocrBusy) { Text("Reconocer texto") }
                         if (ocrBusy) CircularProgressIndicator(modifier = Modifier.height(24.dp))
                     }
-                    ocrText?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    ocrText?.let { text ->
+                        SelectionContainer { Text(text, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                    recognizedText?.let { text ->
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Text("Copiar texto reconocido") }
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { selected = null; ocrText = null }) { Text("Cerrar") } }
+            confirmButton = { TextButton(onClick = { selected = null; ocrText = null; recognizedText = null }) { Text("Cerrar") } }
         )
     }
 
