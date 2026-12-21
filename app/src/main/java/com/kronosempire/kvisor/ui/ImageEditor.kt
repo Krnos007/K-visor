@@ -256,14 +256,14 @@ internal fun ImageEditorDialog(
     var redoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var lastSnapshot by remember(source) { mutableStateOf<EditorSnapshot?>(null) }
     fun currentSnapshot() = EditorSnapshot(
-        rotation, straighten, cropRatio, cropBounds?.let(::Rect), brightness, contrast, saturation,
+        rotation, straighten, cropRatio, cropBounds?.let { Rect(it.left, it.top, it.right, it.bottom) }, brightness, contrast, saturation,
         overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), cloneStrokes.toList(), selectedOcrRegion
     )
     fun applySnapshot(snapshot: EditorSnapshot) {
         rotation = snapshot.rotation
         straighten = snapshot.straighten
         cropRatio = snapshot.cropRatio
-        cropBounds = snapshot.cropBounds?.let(::Rect)
+        cropBounds = snapshot.cropBounds?.let { Rect(it.left, it.top, it.right, it.bottom) }
         brightness = snapshot.brightness
         contrast = snapshot.contrast
         saturation = snapshot.saturation
