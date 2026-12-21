@@ -1,0 +1,259 @@
+package com.kronosempire.kvisor.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import coil3.compose.AsyncImage
+import com.kronosempire.kvisor.trash.TrashPinSecurity
+import com.kronosempire.kvisor.vault.PrivateVaultStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember { PrivateVaultStore(context.applicationContext) }
+    val pinSecurity = remember { TrashPinSecurity(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var unlocked by remember { mutableStateOf(false) }
+    var needsPinSetup by remember { mutableStateOf(false) }
+    var showPinEntry by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var pinConfirm by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf("") }
+    var items by remember { mutableStateOf<List<PrivateVaultStore.Item>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<PrivateVaultStore.Item?>(null) }
+    var pendingDelete by remember { mutableStateOf<PrivateVaultStore.Item?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            busy = true
+            val result = withContext(Dispatchers.IO) { runCatching { store.list() } }
+            result.onSuccess { items = it }.onFailure { error = it.message ?: "No se pudo leer el baúl." }
+            busy = false
+        }
+    }
+
+    fun authenticate() {
+        if (!pinSecurity.hasPin()) {
+            needsPinSetup = true
+            return
+        }
+        val activity = context as? FragmentActivity
+        val available = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        if (activity == null || !available) {
+            showPinEntry = true
+            return
+        }
+        val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(context), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                unlocked = true
+                refresh()
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                showPinEntry = true
+                pinError = errString.toString()
+            }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Baúl privado")
+            .setSubtitle("Confirma tu identidad para abrir tus imágenes cifradas")
+            .setNegativeButtonText("Usar PIN")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .build()
+        prompt.authenticate(info)
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null && unlocked) {
+            scope.launch {
+                busy = true
+                error = null
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val name = queryDisplayName(context, uri) ?: uri.lastPathSegment ?: "Imagen"
+                        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                        store.importImage(uri, name, mime)
+                    }
+                }
+                result.onSuccess { refresh() }.onFailure { error = it.message ?: "No se pudo importar la imagen." }
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { authenticate() }
+
+    Column(modifier = modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Baúl privado", style = MaterialTheme.typography.headlineSmall)
+                Text("Imágenes cifradas y almacenadas solo en este dispositivo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onClose) { Text("Cerrar") }
+        }
+        if (!unlocked) {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Contenido protegido", style = MaterialTheme.typography.titleMedium)
+                    Text("El baúl no muestra miniaturas ni nombres hasta autenticarte.", style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = ::authenticate) { Text("Desbloquear baúl") }
+                }
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(items.size.toString() + " elementos", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { importLauncher.launch("image/*") }, enabled = !busy) { Text("Importar imagen") }
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (busy && items.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            } else if (items.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text("El baúl está vacío. Importa una imagen para guardar una copia cifrada.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                    items(items, key = { it.id }) { item ->
+                        Card(onClick = { selected = item }, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.displayName, modifier = Modifier.weight(1f), maxLines = 2)
+                                TextButton(onClick = { pendingDelete = item }) { Text("Eliminar") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (needsPinSetup) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Crear PIN del baúl") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Crea un PIN local de 6 a 12 dígitos. Se comparte con la protección de la papelera.")
+                    OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(12) }, label = { Text("PIN") })
+                    OutlinedTextField(value = pinConfirm, onValueChange = { pinConfirm = it.filter(Char::isDigit).take(12) }, label = { Text("Confirmar PIN") })
+                    if (pinError.isNotBlank()) Text(pinError, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pin.length !in 6..12 || pin != pinConfirm) pinError = "Los PIN deben coincidir y tener entre 6 y 12 dígitos."
+                    else {
+                        pinSecurity.setPin(pin)
+                        needsPinSetup = false
+                        pin = ""; pinConfirm = ""; pinError = ""
+                        unlocked = true
+                        refresh()
+                    }
+                }) { Text("Crear y abrir") }
+            },
+            dismissButton = { TextButton(onClick = onClose) { Text("Cancelar") } }
+        )
+    }
+
+    if (showPinEntry) {
+        AlertDialog(
+            onDismissRequest = { showPinEntry = false; pin = ""; pinError = "" },
+            title = { Text("PIN del baúl") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(12) }, label = { Text("PIN") })
+                    if (pinError.isNotBlank()) Text(pinError, color = MaterialTheme.colorScheme.error)
+                    val remaining = pinSecurity.lockoutRemainingMillis()
+                    if (remaining > 0) Text("Espera " + ((remaining + 999) / 1000) + " s para volver a intentarlo.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pinSecurity.verifyPin(pin)) {
+                        showPinEntry = false; pin = ""; pinError = ""
+                        unlocked = true
+                        refresh()
+                    } else pinError = if (pinSecurity.lockoutRemainingMillis() > 0) "Demasiados intentos. Inténtalo más tarde." else "PIN incorrecto."
+                }, enabled = pinSecurity.lockoutRemainingMillis() == 0L) { Text("Desbloquear") }
+            },
+            dismissButton = { TextButton(onClick = { showPinEntry = false; pin = ""; pinError = "" }) { Text("Cancelar") } }
+        )
+    }
+
+    selected?.let { item ->
+        val stream = remember(item.id) { runCatching { store.openImage(item.id) }.getOrNull() }
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text(item.displayName) },
+            text = {
+                if (stream != null) AsyncImage(model = stream, contentDescription = item.displayName, modifier = Modifier.fillMaxWidth().height(360.dp), contentScale = ContentScale.Fit)
+                else Text("No se pudo abrir la imagen cifrada.", color = MaterialTheme.colorScheme.error)
+            },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text("Cerrar") } }
+        )
+    }
+
+    pendingDelete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Eliminar del baúl") },
+            text = { Text("Se eliminará la copia cifrada de «" + item.displayName + "». El archivo original de la galería no se modificará.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching { store.delete(item.id) } }
+                        result.onSuccess { refresh() }.onFailure { error = it.message ?: "No se pudo eliminar." }
+                    }
+                }) { Text("Eliminar") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancelar") } }
+        )
+    }
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String? =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
