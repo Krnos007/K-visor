@@ -410,7 +410,17 @@ internal fun ImageEditorDialog(
                                                 }
                                                 if (erased.isNotEmpty()) {
                                                     strokes = strokes.filterNot { it in erased }
-                                                    }
+                                                }
+                                                val erasedEffects = if (image == null) emptyList() else effects.filter { effect ->
+                                                    strokeTouchesEraser(
+                                                        stroke = EditorStroke(effect.points, android.graphics.Color.WHITE, effect.width),
+                                                        eraserPoints = activeEraserPoints,
+                                                        radius = brushWidth * 2f,
+                                                        imageWidth = image.width,
+                                                        imageHeight = image.height
+                                                    )
+                                                }
+                                                if (erasedEffects.isNotEmpty()) effects = effects.filterNot { it in erasedEffects }
                                             } else {
                                                 activeStroke?.let { strokes = strokes + it }
                                             }
