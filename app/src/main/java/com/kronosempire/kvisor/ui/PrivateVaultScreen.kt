@@ -287,6 +287,8 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     }
 
     selected?.let { item ->
+        val selectedIndex = filteredItems.indexOfFirst { it.id == item.id }
+        val canNavigate = selectedIndex >= 0 && filteredItems.size > 1
         val stream = remember(item.id) { runCatching { store.openImage(item.id) }.getOrNull() }
         DisposableEffect(stream) {
             onDispose { runCatching { stream?.close() } }
@@ -296,6 +298,26 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
             title = { Text(item.displayName) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canNavigate) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { selected = filteredItems[selectedIndex - 1] },
+                                enabled = selectedIndex > 0
+                            ) { Text("Anterior") }
+                            Text(
+                                "${selectedIndex + 1} de ${filteredItems.size}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            TextButton(
+                                onClick = { selected = filteredItems[selectedIndex + 1] },
+                                enabled = selectedIndex < filteredItems.lastIndex
+                            ) { Text("Siguiente") }
+                        }
+                    }
                     if (stream != null) AsyncImage(model = stream, contentDescription = item.displayName, modifier = Modifier.fillMaxWidth().height(280.dp), contentScale = ContentScale.Fit)
                     else Text("No se pudo abrir la imagen cifrada.", color = MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
