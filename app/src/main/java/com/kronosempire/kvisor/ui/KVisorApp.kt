@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
@@ -61,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -198,6 +200,13 @@ fun KVisorApp(
         )
     }
     var showSortMenu by remember { mutableStateOf(false) }
+    val appearancePrefs = remember { context.getSharedPreferences("kvisor_appearance", Context.MODE_PRIVATE) }
+    var themeMode by remember {
+        mutableStateOf(runCatching {
+            KVisorThemeMode.valueOf(appearancePrefs.getString("theme_mode", KVisorThemeMode.SYSTEM.name) ?: KVisorThemeMode.SYSTEM.name)
+        }.getOrDefault(KVisorThemeMode.SYSTEM))
+    }
+    var showAppearanceSettings by remember { mutableStateOf(false) }
     val boardPrefs = remember { context.getSharedPreferences("kvisor_board", Context.MODE_PRIVATE) }
     var boardUris by remember { mutableStateOf(boardPrefs.getStringSet("saved", emptySet()).orEmpty().toSet()) }
     var duplicateGroups by remember { mutableStateOf<List<Set<String>>>(emptyList()) }
@@ -398,7 +407,7 @@ fun KVisorApp(
         visibleImages.sortedWith(galleryImageComparator(sortOption))
     }
 
-    MaterialTheme {
+    KVisorTheme(mode = themeMode) {
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -469,6 +478,9 @@ fun KVisorApp(
                             }
                             IconButton(onClick = { showSearch = true }) {
                                 Icon(Icons.Outlined.Search, contentDescription = "Buscar imágenes")
+                            }
+                            IconButton(onClick = { showAppearanceSettings = true }) {
+                                Icon(Icons.Outlined.Settings, contentDescription = "Configuración de apariencia")
                             }
                         }
                     }
@@ -618,6 +630,47 @@ fun KVisorApp(
                 }
             }
         }
+    }
+
+    if (showAppearanceSettings) {
+        AlertDialog(
+            onDismissRequest = { showAppearanceSettings = false },
+            title = { Text("Apariencia") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Elige cómo quieres ver K-visor. El cambio se aplica inmediatamente y queda guardado.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    KVisorThemeMode.entries.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    themeMode = option
+                                    appearancePrefs.edit().putString("theme_mode", option.name).apply()
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = themeMode == option,
+                                onClick = {
+                                    themeMode = option
+                                    appearancePrefs.edit().putString("theme_mode", option.name).apply()
+                                }
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAppearanceSettings = false }) { Text("Listo") }
+            }
+        )
     }
 
     if (showAlbums) {
