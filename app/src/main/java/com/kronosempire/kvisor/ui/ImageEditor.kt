@@ -36,6 +36,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -735,33 +737,44 @@ internal fun ImageEditorDialog(
                     }
                     error != null -> Text(error!!)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    TextButton(
-                        onClick = {
-                            val target = undoHistory.lastOrNull()
-                            if (target != null) {
-                                redoHistory = (redoHistory + currentSnapshot()).takeLast(50)
-                                undoHistory = undoHistory.dropLast(1)
-                                lastSnapshot = target
-                                applySnapshot(target)
-                            }
-                        },
-                        enabled = !loading && !saving && undoHistory.isNotEmpty()
-                    ) { Text("Deshacer") }
-                    TextButton(
-                        onClick = {
-                            val target = redoHistory.lastOrNull()
-                            if (target != null) {
-                                undoHistory = (undoHistory + currentSnapshot()).takeLast(50)
-                                redoHistory = redoHistory.dropLast(1)
-                                lastSnapshot = target
-                                applySnapshot(target)
-                            }
-                        },
-                        enabled = !loading && !saving && redoHistory.isNotEmpty()
-                    ) { Text("Rehacer") }
-                    Spacer(Modifier.weight(1f))
-                    Text("Historial: ${undoHistory.size}/50", style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant,
+                    tonalElevation = 1.dp
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        TextButton(
+                            onClick = {
+                                val target = undoHistory.lastOrNull()
+                                if (target != null) {
+                                    redoHistory = (redoHistory + currentSnapshot()).takeLast(50)
+                                    undoHistory = undoHistory.dropLast(1)
+                                    lastSnapshot = target
+                                    applySnapshot(target)
+                                }
+                            },
+                            enabled = !loading && !saving && undoHistory.isNotEmpty()
+                        ) { Text("Deshacer") }
+                        TextButton(
+                            onClick = {
+                                val target = redoHistory.lastOrNull()
+                                if (target != null) {
+                                    undoHistory = (undoHistory + currentSnapshot()).takeLast(50)
+                                    redoHistory = redoHistory.dropLast(1)
+                                    lastSnapshot = target
+                                    applySnapshot(target)
+                                }
+                            },
+                            enabled = !loading && !saving && redoHistory.isNotEmpty()
+                        ) { Text("Rehacer") }
+                        Spacer(Modifier.weight(1f))
+                        Text("Historial: ${undoHistory.size}/50", style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(
