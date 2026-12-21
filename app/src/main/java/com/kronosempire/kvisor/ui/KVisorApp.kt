@@ -485,8 +485,23 @@ fun KVisorApp(
                                         onClick = { showMoreMenu = false; showAppearanceSettings = true }
                                     )
                                 }
+                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    GallerySort.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option.label) },
+                                            onClick = {
+                                                sortOption = option
+                                                sortPrefs.edit().putString("option", option.name).apply()
+                                                showSortMenu = false
+                                            },
+                                            leadingIcon = if (sortOption == option) {
+                                                { Text("✓", color = MaterialTheme.colorScheme.primary) }
+                                            } else null
+                                        )
+                                    }
+                                }
                             }
-                        }               }
+                        }
                     }
                 )
             }
