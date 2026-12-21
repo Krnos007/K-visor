@@ -44,8 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import coil3.compose.AsyncImage
-import com.kronosempire.kvisor.trash.TrashPinSecurity
 import com.kronosempire.kvisor.vault.PrivateVaultStore
+import com.kronosempire.kvisor.vault.VaultPinSecurity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { PrivateVaultStore(context.applicationContext) }
-    val pinSecurity = remember { TrashPinSecurity(context.applicationContext) }
+    val pinSecurity = remember { VaultPinSecurity(context.applicationContext) }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var unlocked by remember { mutableStateOf(false) }
@@ -68,6 +68,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<PrivateVaultStore.Item?>(null) }
     var pendingDelete by remember { mutableStateOf<PrivateVaultStore.Item?>(null) }
+    var pickerInProgress by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -109,6 +110,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        pickerInProgress = false
         if (uri != null && unlocked) {
             scope.launch {
                 busy = true
@@ -128,7 +130,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
+            if (event == Lifecycle.Event.ON_STOP && !pickerInProgress) {
                 unlocked = false
                 items = emptyList()
                 selected = null
@@ -163,7 +165,10 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
         } else {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(items.size.toString() + " elementos", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { importLauncher.launch("image/*") }, enabled = !busy) { Text("Importar imagen") }
+                Button(onClick = {
+                    pickerInProgress = true
+                    importLauncher.launch("image/*")
+                }, enabled = !busy) { Text("Importar imagen") }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (busy && items.isEmpty()) {
@@ -193,7 +198,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
             title = { Text("Crear PIN del baúl") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Crea un PIN local de 6 a 12 dígitos. Se comparte con la protección de la papelera.")
+                    Text("Crea un PIN exclusivo del baúl. No cambiará el PIN de la papelera.")
                     OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(12) }, label = { Text("PIN") })
                     OutlinedTextField(value = pinConfirm, onValueChange = { pinConfirm = it.filter(Char::isDigit).take(12) }, label = { Text("Confirmar PIN") })
                     if (pinError.isNotBlank()) Text(pinError, color = MaterialTheme.colorScheme.error)
