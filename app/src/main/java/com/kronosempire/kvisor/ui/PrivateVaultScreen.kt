@@ -74,8 +74,19 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     var vaultSearch by remember { mutableStateOf("") }
     var ocrText by remember { mutableStateOf<String?>(null) }
     var ocrBusy by remember { mutableStateOf(false) }
-    val filteredItems = remember(items, vaultSearch) {
-        if (vaultSearch.isBlank()) items else items.filter { it.displayName.contains(vaultSearch, ignoreCase = true) }
+    var ocrMatches by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val filteredItems = remember(items, vaultSearch, ocrMatches) {
+        if (vaultSearch.isBlank()) items else items.filter {
+            it.displayName.contains(vaultSearch, ignoreCase = true) || it.id in ocrMatches
+        }
+    }
+
+    LaunchedEffect(items, vaultSearch, unlocked) {
+        ocrMatches = emptySet()
+        if (unlocked && vaultSearch.isNotBlank()) {
+            val ids = items.map { it.id }
+            ocrMatches = runCatching { vaultOcr.search(vaultSearch, ids) }.getOrDefault(emptySet())
+        }
     }
 
     fun refresh() {
@@ -143,6 +154,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                 items = emptyList()
                 selected = null
                 ocrText = null
+                ocrMatches = emptySet()
                 vaultSearch = ""
                 pendingDelete = null
                 showPinEntry = false
@@ -297,7 +309,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                     pendingDelete = null
                     scope.launch {
                         val result = withContext(Dispatchers.IO) { runCatching { store.delete(item.id) } }
-                        result.onSuccess { refresh() }.onFailure { error = it.message ?: "No se pudo eliminar." }
+                        result.onSuccess { vaultOcr.delete(item.id); refresh() }.onFailure { error = it.message ?: "No se pudo eliminar." }
                     }
                 }) { Text("Eliminar") }
             },
