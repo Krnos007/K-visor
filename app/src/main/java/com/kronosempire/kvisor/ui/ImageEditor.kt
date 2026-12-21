@@ -1144,12 +1144,21 @@ private fun renderEditedBitmap(
             (effect.points.maxOf { it.first } * output.width + halfStroke).coerceAtMost(output.width.toFloat()),
             (effect.points.maxOf { it.second } * output.height + halfStroke).coerceAtMost(output.height.toFloat())
         )
-        val left = kotlin.math.floor(bounds.left).toInt().coerceIn(0, output.width - 1)
-        val top = kotlin.math.floor(bounds.top).toInt().coerceIn(0, output.height - 1)
-        val right = kotlin.math.ceil(bounds.right).toInt().coerceIn(left + 1, output.width)
-        val bottom = kotlin.math.ceil(bounds.bottom).toInt().coerceIn(top + 1, output.height)
-        // Downsample only the affected patch. Creating a reduced copy of the
-        // entire photograph for a narrow brush stroke wastes memory and CPU.
+        val baseLeft = kotlin.math.floor(bounds.left).toInt()
+        val baseTop = kotlin.math.floor(bounds.top).toInt()
+        val baseRight = kotlin.math.ceil(bounds.right).toInt()
+        val baseBottom = kotlin.math.ceil(bounds.bottom).toInt()
+        // Blur needs surrounding pixels to avoid a visible seam at the crop
+        // edge. Pixelation aligns to a stable image-space block grid.
+        val patch = calculateEditorEffectPatchBounds(
+            baseLeft, baseTop, baseRight, baseBottom,
+            output.width, output.height, factor, effect.mode == "blur"
+        )
+        val left = patch.left
+        val top = patch.top
+        val right = patch.right
+        val bottom = patch.bottom
+        // Downsample only the padded, affected patch rather than the whole photo.
         val downsample = Matrix().apply { setScale(1f / factor, 1f / factor) }
         val small = Bitmap.createBitmap(
             output, left, top, right - left, bottom - top,
