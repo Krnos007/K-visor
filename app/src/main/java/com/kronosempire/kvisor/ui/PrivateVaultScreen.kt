@@ -115,6 +115,24 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
         }
     }
 
+    fun lockVault() {
+        ocrJob?.cancel()
+        ocrJob = null
+        ocrBusy = false
+        unlocked = false
+        items = emptyList()
+        selected = null
+        pendingDelete = null
+        ocrText = null
+        recognizedText = null
+        ocrMatches = emptySet()
+        vaultSearch = ""
+        showPinEntry = false
+        pin = ""
+        pinConfirm = ""
+        pinError = ""
+    }
+
     fun refresh() {
         scope.launch {
             busy = true
@@ -176,20 +194,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && !pickerInProgress) {
-                ocrJob?.cancel()
-                ocrJob = null
-                ocrBusy = false
-                unlocked = false
-                items = emptyList()
-                selected = null
-                ocrText = null
-                recognizedText = null
-                ocrMatches = emptySet()
-                vaultSearch = ""
-                pendingDelete = null
-                showPinEntry = false
-                pin = ""
-                pinError = ""
+                lockVault()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -204,7 +209,10 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                 Text("Baúl privado", style = MaterialTheme.typography.headlineSmall)
                 Text("Imágenes cifradas y almacenadas solo en este dispositivo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = onClose) { Text("Cerrar") }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (unlocked) TextButton(onClick = ::lockVault) { Text("Bloquear") }
+                TextButton(onClick = onClose) { Text("Cerrar") }
+            }
         }
         if (!unlocked) {
             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
