@@ -436,7 +436,7 @@ internal fun ImageEditorDialog(
     }
 
     // Coalesce rapid slider/drag updates into one undo step after the user pauses.
-    LaunchedEffect(rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes) {
+    LaunchedEffect(rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) {
         delay(350)
         val current = currentSnapshot()
         val previous = lastSnapshot
