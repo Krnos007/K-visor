@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -52,6 +56,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     val store = remember { PrivateVaultStore(context.applicationContext) }
     val pinSecurity = remember { TrashPinSecurity(context.applicationContext) }
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var unlocked by remember { mutableStateOf(false) }
     var needsPinSetup by remember { mutableStateOf(false) }
     var showPinEntry by remember { mutableStateOf(false) }
@@ -119,6 +124,22 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                 busy = false
             }
         }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                unlocked = false
+                items = emptyList()
+                selected = null
+                pendingDelete = null
+                showPinEntry = false
+                pin = ""
+                pinError = ""
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) { authenticate() }
