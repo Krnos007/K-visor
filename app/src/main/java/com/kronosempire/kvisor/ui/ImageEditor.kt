@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -890,9 +891,11 @@ internal fun ImageEditorDialog(
                             }
                             ocrRunning = true
                             selectedOcrRegion = null
-                            scope.launch {
+                            // Enter the try/finally immediately so disposal cannot strand
+                            // the snapshot before the coroutine gets its first dispatch.
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 try {
-                                    val result = withContext(Dispatchers.Default) {
+                                    val result = withContext(NonCancellable + Dispatchers.Default) {
                                         runCatching { detectOcrRegions(ocrBitmap) }
                                     }
                                     result.onSuccess { regions ->
