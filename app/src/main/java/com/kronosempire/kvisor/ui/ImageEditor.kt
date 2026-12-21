@@ -502,6 +502,16 @@ internal fun ImageEditorDialog(
                                                     )
                                                 }
                                                 if (erasedEffects.isNotEmpty()) effects = effects.filterNot { it in erasedEffects }
+                                                val erasedCloneStrokes = if (image == null) emptyList() else cloneStrokes.filter { clone ->
+                                                    strokeTouchesEraser(
+                                                        stroke = EditorStroke(clone.points, android.graphics.Color.WHITE, clone.width),
+                                                        eraserPoints = activeEraserPoints,
+                                                        radius = brushWidth * 2f,
+                                                        imageWidth = image.width,
+                                                        imageHeight = image.height
+                                                    )
+                                                }
+                                                if (erasedCloneStrokes.isNotEmpty()) cloneStrokes = cloneStrokes.filterNot { it in erasedCloneStrokes }
                                             } else {
                                                 activeStroke?.let { strokes = strokes + it }
                                             }
@@ -1017,16 +1027,29 @@ private fun renderEditedBitmap(
             val sourceSnapshot = Bitmap.createBitmap(output, sourceLeft, sourceTop, sourceRight - sourceLeft, sourceBottom - sourceTop)
             try {
                 samples.forEach { sample ->
-                    val path = android.graphics.Path().apply { addCircle(sample.targetX.toFloat(), sample.targetY.toFloat(), radius, android.graphics.Path.Direction.CW) }
-                    val save = canvas.save()
-                    canvas.clipPath(path)
+                    val targetX = sample.targetX.toFloat()
+                    val targetY = sample.targetY.toFloat()
+                    val bounds = android.graphics.RectF(targetX - radius, targetY - radius, targetX + radius, targetY + radius)
+                    val layer = canvas.saveLayer(bounds, null)
                     canvas.drawBitmap(
                         sourceSnapshot,
                         (sample.targetX - sample.sourceX + sourceLeft).toFloat(),
                         (sample.targetY - sample.sourceY + sourceTop).toFloat(),
                         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                     )
-                    canvas.restoreToCount(save)
+                    val feather = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = android.graphics.RadialGradient(
+                            targetX, targetY, radius,
+                            intArrayOf(android.graphics.Color.WHITE, android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT),
+                            floatArrayOf(0f, 0.78f, 1f),
+                            android.graphics.Shader.TileMode.CLAMP
+                        )
+                        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+                    }
+                    canvas.drawCircle(targetX, targetY, radius, feather)
+                    feather.shader = null
+                    feather.xfermode = null
+                    canvas.restoreToCount(layer)
                 }
             } finally { sourceSnapshot.recycle() }
         }
