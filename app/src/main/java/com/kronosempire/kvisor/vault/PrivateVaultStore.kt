@@ -188,9 +188,16 @@ internal class PrivateVaultStore(context: Context) {
                     val id = name.removeSuffix(".delete.tmp")
                     if (id.matches(Regex("[0-9a-fA-F-]{36}"))) {
                         val target = encryptedFile(id)
-                        if (id in knownIds && !target.exists()) {
-                            file.renameTo(target)
-                        } else if (id !in knownIds) {
+                        if (id in knownIds) {
+                            if (!target.exists()) {
+                                // The DB row survived the interrupted delete: restore its payload.
+                                file.renameTo(target)
+                            } else {
+                                // A previous recovery already restored the payload; remove stale tombstone.
+                                file.delete()
+                            }
+                        } else {
+                            // The DB row was committed as deleted; discard the encrypted tombstone.
                             file.delete()
                         }
                     }
