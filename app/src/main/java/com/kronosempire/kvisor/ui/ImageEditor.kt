@@ -981,9 +981,10 @@ private fun renderEditedBitmap(
     }
     val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
-    canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
-    if (rotated !== source && !rotated.isRecycled) rotated.recycle()
-    if (replacementRegion != null) reconstructOcrBackground(output, replacementRegion)
+    try {
+        canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
+        if (rotated !== source && !rotated.isRecycled) rotated.recycle()
+        if (replacementRegion != null) reconstructOcrBackground(output, replacementRegion)
     effects.forEach { effect ->
         if (effect.points.isEmpty()) return@forEach
         val factor = if (effect.mode == "pixelate") 22 else 6
@@ -1180,8 +1181,12 @@ private fun renderEditedBitmap(
             canvas.drawText(line, centerX, firstBaseline + index * lineHeight, textPaint)
         }
     }
-    if (rotated !== source && !rotated.isRecycled) rotated.recycle()
-    return output
+        return output
+    } catch (failure: Throwable) {
+        // A failed render must not leave a full-resolution output bitmap allocated.
+        if (!output.isRecycled) output.recycle()
+        throw failure
+    }
 }
 
 private fun saveEditedOverOriginal(
