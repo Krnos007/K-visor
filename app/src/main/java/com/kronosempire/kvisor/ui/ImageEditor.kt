@@ -878,15 +878,31 @@ internal fun ImageEditorDialog(
                         enabled = !loading && !saving && !ocrRunning && preview != null,
                         onClick = {
                             val bitmap = preview ?: return@TextButton
+                            // ML Kit may still be reading its input after a newer preview
+                            // replaces and recycles the displayed bitmap. Give OCR an
+                            // independent snapshot whose lifetime belongs to this task.
+                            val ocrBitmap = try {
+                                bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                    ?: error("No se pudo preparar la imagen para el reconocimiento.")
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "No se pudo preparar la imagen para el reconocimiento."
+                                return@TextButton
+                            }
                             ocrRunning = true
                             selectedOcrRegion = null
                             scope.launch {
-                                val result = withContext(Dispatchers.Default) { runCatching { detectOcrRegions(bitmap) } }
-                                ocrRunning = false
-                                result.onSuccess { regions ->
-                                    ocrRegions = regions
-                                    if (regions.isEmpty()) error = "No se encontró texto reconocible en esta imagen."
-                                }.onFailure { error = it.message ?: "No se pudo detectar el texto." }
+                                try {
+                                    val result = withContext(Dispatchers.Default) {
+                                        runCatching { detectOcrRegions(ocrBitmap) }
+                                    }
+                                    result.onSuccess { regions ->
+                                        ocrRegions = regions
+                                        if (regions.isEmpty()) error = "No se encontró texto reconocible en esta imagen."
+                                    }.onFailure { error = it.message ?: "No se pudo detectar el texto." }
+                                } finally {
+                                    if (!ocrBitmap.isRecycled) ocrBitmap.recycle()
+                                    ocrRunning = false
+                                }
                             }
                         }
                     ) { Text(if (ocrRunning) "Analizando…" else "Detectar texto") }
