@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,10 +21,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -228,7 +232,11 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
             }
         }
         if (!unlocked) {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Card(
+                modifier = Modifier.fillMaxWidth().border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(20.dp)),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Contenido protegido", style = MaterialTheme.typography.titleMedium)
                     Text("El baúl no muestra miniaturas ni nombres hasta autenticarte.", style = MaterialTheme.typography.bodyMedium)
@@ -238,7 +246,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
         } else {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(items.size.toString() + " elementos", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = {
+                FilledTonalButton(onClick = {
                     pickerInProgress = true
                     importLauncher.launch("image/*")
                 }, enabled = !busy) { Text("Importar imagen") }
@@ -254,9 +262,14 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                     items(filteredItems, key = { it.id }) { item ->
-                        Card(onClick = { selected = item }, modifier = Modifier.fillMaxWidth()) {
+                        Card(
+                            onClick = { selected = item },
+                            modifier = Modifier.fillMaxWidth().border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp)),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.displayName, modifier = Modifier.weight(1f), maxLines = 2)
+                                Text(item.displayName, modifier = Modifier.weight(1f), maxLines = 2, style = MaterialTheme.typography.bodyLarge)
                                 if (item.id in ocrMatches) {
                                     Text("Coincidencia OCR", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelSmall)
                                 }
@@ -393,7 +406,7 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                     )
                     else Text("No se pudo abrir la imagen cifrada.", color = MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = {
+                        FilledTonalButton(onClick = {
                             ocrBusy = true; ocrText = null; recognizedText = null
                             ocrJob = scope.launch {
                                 try {
