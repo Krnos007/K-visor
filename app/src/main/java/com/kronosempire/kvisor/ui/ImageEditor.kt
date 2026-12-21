@@ -60,9 +60,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 private data class EditorStroke(val points: List<Pair<Float, Float>>, val color: Int, val width: Float, val shape: String = "freehand")
 private data class EditorEffectStroke(val points: List<Pair<Float, Float>>, val mode: String, val width: Float)
+private data class OcrTextRegion(val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 private data class EditorSnapshot(
     val rotation: Int,
@@ -228,6 +235,9 @@ internal fun ImageEditorDialog(
     var effects by remember(source) { mutableStateOf<List<EditorEffectStroke>>(emptyList()) }
     var activeEffectPoints by remember(source) { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var effectMode by remember(source) { mutableStateOf<String?>(null) }
+    var ocrRegions by remember(source) { mutableStateOf<List<OcrTextRegion>>(emptyList()) }
+    var selectedOcrRegion by remember(source) { mutableStateOf<OcrTextRegion?>(null) }
+    var ocrRunning by remember(source) { mutableStateOf(false) }
     var undoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var redoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var lastSnapshot by remember(source) { mutableStateOf<EditorSnapshot?>(null) }
@@ -628,7 +638,42 @@ internal fun ImageEditorDialog(
                     TextButton(onClick = { effectMode = if (effectMode == "blur") null else "blur"; drawingMode = false; eraserMode = false; cropMode = false }, enabled = !loading && !saving) { Text(if (effectMode == "blur") "Terminar desenfoque" else "Desenfocar") }
                 }
                 if (effectMode != null) Text("Pasa el dedo sobre la zona que deseas ocultar. Ajusta el grosor del pincel arriba.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                Text("Texto sobre la imagen", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Text("Sustitución de texto (OCR)", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        enabled = !loading && !saving && !ocrRunning && preview != null,
+                        onClick = {
+                            val bitmap = preview ?: return@TextButton
+                            ocrRunning = true
+                            selectedOcrRegion = null
+                            scope.launch {
+                                val result = withContext(Dispatchers.Default) { runCatching { detectOcrRegions(bitmap) } }
+                                ocrRunning = false
+                                result.onSuccess { regions ->
+                                    ocrRegions = regions
+                                    if (regions.isEmpty()) error = "No se encontró texto reconocible en esta imagen."
+                                }.onFailure { error = it.message ?: "No se pudo detectar el texto." }
+                            }
+                        }
+                    ) { Text(if (ocrRunning) "Analizando…" else "Detectar texto") }
+                    TextButton(onClick = { ocrRegions = emptyList(); selectedOcrRegion = null }, enabled = !loading && !saving && ocrRegions.isNotEmpty()) { Text("Limpiar") }
+                }
+                if (ocrRegions.isNotEmpty()) {
+                    Text("Selecciona una región para preparar su sustitución:", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                    ocrRegions.forEachIndexed { index, region ->
+                        TextButton(
+                            onClick = {
+                                selectedOcrRegion = region
+                                overlayText = region.text.take(160)
+                                overlayX = ((region.left + region.right) / 2f).coerceIn(0.05f, 0.95f)
+                                overlayY = ((region.top + region.bottom) / 2f).coerceIn(0.05f, 0.95f)
+                            },
+                            enabled = !loading && !saving
+                        ) { Text("${if (selectedOcrRegion == region) "• " else ""}${index + 1}. ${region.text.take(54)}") }
+                    }
+                }
+                selectedOcrRegion?.let { Text("Región seleccionada: ajusta el texto, tamaño, posición y color en los controles siguientes.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall) }
+                OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Texto nuevo o corregido") }, placeholder = { Text("Escribe el texto…") }, singleLine = false, maxLines = 3)
                 OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
                 EditorSlider("Tamaño del texto", overlayScale, 0.025f..0.16f, { overlayScale = it }, !loading && !saving)
                 EditorSlider("Posición horizontal", overlayX, 0.05f..0.95f, { overlayX = it }, !loading && !saving)
@@ -697,6 +742,41 @@ private fun EditorSlider(
     }
 }
 
+
+private suspend fun detectOcrRegions(bitmap: Bitmap): List<OcrTextRegion> =
+    suspendCancellableCoroutine { continuation ->
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val closed = AtomicBoolean(false)
+        val completed = AtomicBoolean(false)
+        fun close() { if (closed.compareAndSet(false, true)) recognizer.close() }
+        continuation.invokeOnCancellation { completed.set(true); close() }
+        try {
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    if (completed.compareAndSet(false, true)) {
+                        val regions = result.textBlocks.mapNotNull { block ->
+                            val bounds = block.boundingBox ?: return@mapNotNull null
+                            OcrTextRegion(
+                                block.text.trim(),
+                                (bounds.left.toFloat() / bitmap.width).coerceIn(0f, 1f),
+                                (bounds.top.toFloat() / bitmap.height).coerceIn(0f, 1f),
+                                (bounds.right.toFloat() / bitmap.width).coerceIn(0f, 1f),
+                                (bounds.bottom.toFloat() / bitmap.height).coerceIn(0f, 1f)
+                            ).takeIf { it.text.isNotBlank() }
+                        }
+                        continuation.resume(regions)
+                    }
+                    close()
+                }
+                .addOnFailureListener { failure ->
+                    if (completed.compareAndSet(false, true)) continuation.resumeWith(Result.failure(failure))
+                    close()
+                }
+        } catch (failure: Exception) {
+            if (completed.compareAndSet(false, true)) continuation.resumeWith(Result.failure(failure))
+            close()
+        }
+    }
 
 private fun cropToBounds(source: Bitmap, bounds: Rect?): Bitmap {
     if (bounds == null) return source
