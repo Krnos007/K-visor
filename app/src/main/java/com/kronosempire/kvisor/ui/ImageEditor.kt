@@ -724,7 +724,7 @@ private fun renderEditedBitmap(
             }
         )
         canvas.restoreToCount(layer)
-        small.recycle()
+        if (small !== output && !small.isRecycled) small.recycle()
         maskBitmap.recycle()
     }
     strokes.forEach { stroke ->
