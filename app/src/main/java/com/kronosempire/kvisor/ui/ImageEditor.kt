@@ -785,17 +785,24 @@ internal fun ImageEditorDialog(
                     ) { Text(if (showOriginalPreview) "Volver a la edición" else "Comparar con original") }
                 }
                 Text("Recorte", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { cropMode = !cropMode; drawingMode = false; shapeMode = null; eraserMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false }, enabled = !loading && !saving && rotation == 0 && straighten == 0f && cropRatio == null) { Text(if (cropMode) "Arrastra sobre la imagen…" else "Recorte libre") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(
+                        selected = cropMode,
+                        onClick = { cropMode = !cropMode; drawingMode = false; shapeMode = null; eraserMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false },
+                        enabled = !loading && !saving && rotation == 0 && straighten == 0f && cropRatio == null,
+                        label = { Text(if (cropMode) "Marca el área…" else "Recorte libre") }
+                    )
                     TextButton(onClick = { cropBounds = null; cropRatio = null; cropMode = false }, enabled = !loading && !saving && (cropBounds != null || cropRatio != null)) { Text("Restablecer") }
                 }
                 if (cropMode) Text("Arrastra el dedo para marcar el área que deseas conservar.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     listOf("Original" to null, "1:1" to 1f, "4:5" to 0.8f, "16:9" to (16f / 9f)).forEach { (label, ratio) ->
-                        TextButton(
+                        FilterChip(
+                            selected = cropRatio == ratio,
                             onClick = { cropRatio = ratio; cropBounds = null; cropMode = false },
-                            enabled = !loading && !saving
-                        ) { Text(if (cropRatio == ratio) "• $label" else label) }
+                            enabled = !loading && !saving,
+                            label = { Text(label) }
+                        )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -888,15 +895,17 @@ internal fun ImageEditorDialog(
                 if (ocrRegions.isNotEmpty()) {
                     Text("Selecciona una región para preparar su sustitución:", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                     ocrRegions.forEachIndexed { index, region ->
-                        TextButton(
+                        FilterChip(
+                            selected = selectedOcrRegion == region,
                             onClick = {
                                 selectedOcrRegion = region
                                 overlayText = region.text.take(160)
                                 overlayX = ((region.left + region.right) / 2f).coerceIn(0.05f, 0.95f)
                                 overlayY = ((region.top + region.bottom) / 2f).coerceIn(0.05f, 0.95f)
                             },
-                            enabled = !loading && !saving
-                        ) { Text("${if (selectedOcrRegion == region) "• " else ""}${index + 1}. ${region.text.take(54)}") }
+                            enabled = !loading && !saving,
+                            label = { Text("${index + 1}. ${region.text.take(42)}", maxLines = 1) }
+                        )
                     }
                 }
                 selectedOcrRegion?.let {
@@ -908,11 +917,25 @@ internal fun ImageEditorDialog(
                 EditorSlider("Posición horizontal", overlayX, 0.05f..0.95f, { overlayX = it }, !loading && !saving)
                 EditorSlider("Posición vertical", overlayY, 0.05f..0.95f, { overlayY = it }, !loading && !saving)
                 Text("Color del texto", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(android.graphics.Color.WHITE, android.graphics.Color.BLACK, android.graphics.Color.YELLOW, android.graphics.Color.RED, android.graphics.Color.CYAN).forEach { color ->
-                        TextButton(onClick = { overlayColor = color }, enabled = !loading && !saving) {
-                            Text(if (overlayColor == color) "●" else "○", color = androidx.compose.ui.graphics.Color(color))
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    listOf(
+                        android.graphics.Color.WHITE to "Blanco",
+                        android.graphics.Color.BLACK to "Negro",
+                        android.graphics.Color.YELLOW to "Amarillo",
+                        android.graphics.Color.RED to "Rojo",
+                        android.graphics.Color.CYAN to "Cian"
+                    ).forEach { (color, label) ->
+                        FilterChip(
+                            selected = overlayColor == color,
+                            onClick = { overlayColor = color },
+                            enabled = !loading && !saving,
+                            label = {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("●", color = androidx.compose.ui.graphics.Color(color))
+                                    Text(label)
+                                }
+                            }
+                        )
                     }
                 }
                 Text("Guardar reemplaza la imagen actual conservando una copia original recuperable. Guardar copia crea otro archivo.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
