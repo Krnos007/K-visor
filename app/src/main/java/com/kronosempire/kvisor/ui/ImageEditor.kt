@@ -487,6 +487,15 @@ internal fun ImageEditorDialog(
                                 val offsetX = (size.width - fitWidth) / 2f
                                 val offsetY = (size.height - fitHeight) / 2f
                                 if (!showOriginalPreview) {
+                                    ocrRegions.forEach { region ->
+                                        val selected = region == selectedOcrRegion
+                                        drawRect(
+                                            if (selected) androidx.compose.ui.graphics.Color.Yellow else androidx.compose.ui.graphics.Color.Cyan,
+                                            Offset(offsetX + region.left * fitWidth, offsetY + region.top * fitHeight),
+                                            androidx.compose.ui.geometry.Size((region.right - region.left) * fitWidth, (region.bottom - region.top) * fitHeight),
+                                            style = Stroke(width = if (selected) 3.dp.toPx() else 1.5.dp.toPx())
+                                        )
+                                    }
                                     if (cropMode && activeEraserPoints.isNotEmpty()) {
                                         val left = activeEraserPoints.minOf { it.first }; val top = activeEraserPoints.minOf { it.second }
                                         val right = activeEraserPoints.maxOf { it.first }; val bottom = activeEraserPoints.maxOf { it.second }
