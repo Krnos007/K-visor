@@ -245,7 +245,7 @@ internal fun ImageEditorDialog(
         error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) }
+                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects) }
             }
             saving = false
             result.onSuccess { onSaved(source) }
@@ -567,7 +567,7 @@ internal fun ImageEditorDialog(
                         error = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes) }
+                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects) }
                             }
                             saving = false
                             result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
