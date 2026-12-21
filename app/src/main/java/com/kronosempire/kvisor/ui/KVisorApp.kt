@@ -538,6 +538,7 @@ fun KVisorApp(
                     }
                 }
                 }
+            }
         ) { padding ->
             if (showPrivateVault) {
                 PrivateVaultScreen(
