@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,6 +70,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 private data class EditorStroke(val points: List<Pair<Float, Float>>, val color: Int, val width: Float, val shape: String = "freehand")
 private data class EditorEffectStroke(val points: List<Pair<Float, Float>>, val mode: String, val width: Float)
+private data class EditorCloneStroke(val source: Pair<Float, Float>, val points: List<Pair<Float, Float>>, val width: Float)
 private data class OcrTextRegion(val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 private data class EditorSnapshot(
@@ -86,6 +88,7 @@ private data class EditorSnapshot(
     val overlayColor: Int,
     val strokes: List<EditorStroke>,
     val effects: List<EditorEffectStroke>,
+    val cloneStrokes: List<EditorCloneStroke>,
     val replacementRegion: OcrTextRegion?
 )
 
@@ -236,6 +239,11 @@ internal fun ImageEditorDialog(
     var effects by remember(source) { mutableStateOf<List<EditorEffectStroke>>(emptyList()) }
     var activeEffectPoints by remember(source) { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var effectMode by remember(source) { mutableStateOf<String?>(null) }
+    var cloneStrokes by remember(source) { mutableStateOf<List<EditorCloneStroke>>(emptyList()) }
+    var activeClonePoints by remember(source) { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+    var cloneMode by remember(source) { mutableStateOf(false) }
+    var cloneSourceMode by remember(source) { mutableStateOf(false) }
+    var cloneSource by remember(source) { mutableStateOf<Pair<Float, Float>?>(null) }
     var ocrRegions by remember(source) { mutableStateOf<List<OcrTextRegion>>(emptyList()) }
     var selectedOcrRegion by remember(source) { mutableStateOf<OcrTextRegion?>(null) }
     var ocrRunning by remember(source) { mutableStateOf(false) }
@@ -244,7 +252,7 @@ internal fun ImageEditorDialog(
     var lastSnapshot by remember(source) { mutableStateOf<EditorSnapshot?>(null) }
     fun currentSnapshot() = EditorSnapshot(
         rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation,
-        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), selectedOcrRegion
+        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), cloneStrokes.toList(), selectedOcrRegion
     )
     fun applySnapshot(snapshot: EditorSnapshot) {
         rotation = snapshot.rotation
@@ -261,9 +269,13 @@ internal fun ImageEditorDialog(
         overlayColor = snapshot.overlayColor
         strokes = snapshot.strokes
         effects = snapshot.effects
+        cloneStrokes = snapshot.cloneStrokes
         selectedOcrRegion = snapshot.replacementRegion
         activeEffectPoints = emptyList()
         effectMode = null
+        cloneMode = false
+        cloneSourceMode = false
+        activeClonePoints = emptyList()
         activeStroke = null
         activeEraserPoints = emptyList()
         cropMode = false
@@ -290,7 +302,7 @@ internal fun ImageEditorDialog(
         error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, selectedOcrRegion) }
+                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
             }
             saving = false
             result.onSuccess { onSaved(source) }
@@ -367,10 +379,10 @@ internal fun ImageEditorDialog(
         selectedOcrRegion = null
     }
 
-    LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, selectedOcrRegion) {
+    LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) {
         val bitmap = original ?: return@LaunchedEffect
         val nextPreview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, selectedOcrRegion)
+            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
         }
         val previousPreview = preview
         preview = nextPreview
@@ -394,7 +406,7 @@ internal fun ImageEditorDialog(
                         Image(bitmap = displayedBitmap.asImageBitmap(), contentDescription = if (showOriginalPreview) "Imagen original" else "Vista previa de la edición", modifier = Modifier.fillMaxWidth().height(220.dp))
                         Canvas(
                             modifier = Modifier.fillMaxWidth().height(220.dp).then(
-                                if (!showOriginalPreview && !loading && !saving && (drawingMode || shapeMode != null || cropMode || effectMode != null)) Modifier.pointerInput(drawingMode, shapeMode, eraserMode, cropMode, effectMode, brushColor, brushWidth, cropBounds) {
+                                if (!showOriginalPreview && !loading && !saving && (drawingMode || shapeMode != null || cropMode || effectMode != null || cloneMode)) Modifier.pointerInput(drawingMode, shapeMode, eraserMode, cropMode, effectMode, cloneMode, cloneSourceMode, brushColor, brushWidth, cropBounds) {
                                     val image = preview ?: return@pointerInput
                                     val fitScale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
                                     val fitWidth = image.width * fitScale
@@ -404,7 +416,12 @@ internal fun ImageEditorDialog(
                                     fun normalized(point: Offset): Pair<Float, Float> =
                                         ((point.x - offsetX) / fitWidth).coerceIn(0f, 1f) to
                                             ((point.y - offsetY) / fitHeight).coerceIn(0f, 1f)
-                                    if (cropMode) {
+                                    if (cloneMode && cloneSourceMode) {
+                                        detectTapGestures(onTap = { point ->
+                                            cloneSource = normalized(point)
+                                            cloneSourceMode = false
+                                        })
+                                    } else if (cropMode) {
                                         detectDragGestures(
                                             onDragStart = { point -> cropDragBase = cropBounds ?: Rect(0f, 0f, 1f, 1f); activeEraserPoints = listOf(normalized(point)) },
                                             onDrag = { change, _ -> change.consume(); activeEraserPoints = activeEraserPoints + normalized(change.position) },
@@ -425,7 +442,12 @@ internal fun ImageEditorDialog(
                                         )
                                     } else detectDragGestures(
                                         onDragStart = { point ->
-                                            if (effectMode != null) {
+                                            if (cloneMode && cloneSource != null) {
+                                                activeClonePoints = listOf(normalized(point))
+                                                activeStroke = null
+                                                activeEraserPoints = emptyList()
+                                                activeEffectPoints = emptyList()
+                                            } else if (effectMode != null) {
                                                 activeEffectPoints = listOf(normalized(point))
                                                 activeStroke = null
                                                 activeEraserPoints = emptyList()
@@ -438,7 +460,9 @@ internal fun ImageEditorDialog(
                                         },
                                         onDrag = { change, _ ->
                                             change.consume()
-                                            if (effectMode != null) {
+                                            if (cloneMode && cloneSource != null) {
+                                                activeClonePoints = activeClonePoints + normalized(change.position)
+                                            } else if (effectMode != null) {
                                                 activeEffectPoints = activeEffectPoints + normalized(change.position)
                                             } else if (eraserMode) {
                                                 activeEraserPoints = activeEraserPoints + normalized(change.position)
@@ -450,7 +474,9 @@ internal fun ImageEditorDialog(
                                             }
                                         },
                                         onDragEnd = {
-                                            if (effectMode != null && activeEffectPoints.isNotEmpty()) {
+                                            if (cloneMode && cloneSource != null && activeClonePoints.isNotEmpty()) {
+                                                cloneStrokes = cloneStrokes + EditorCloneStroke(cloneSource!!, activeClonePoints, brushWidth)
+                                            } else if (effectMode != null && activeEffectPoints.isNotEmpty()) {
                                                 effects = effects + EditorEffectStroke(activeEffectPoints, effectMode!!, brushWidth)
                                             } else if (eraserMode && activeEraserPoints.isNotEmpty()) {
                                                 val image = preview
@@ -482,8 +508,9 @@ internal fun ImageEditorDialog(
                                             activeStroke = null
                                             activeEraserPoints = emptyList()
                                             activeEffectPoints = emptyList()
+                                            activeClonePoints = emptyList()
                                         },
-                                        onDragCancel = { activeStroke = null; activeEraserPoints = emptyList(); activeEffectPoints = emptyList() }
+                                        onDragCancel = { activeStroke = null; activeEraserPoints = emptyList(); activeEffectPoints = emptyList(); activeClonePoints = emptyList() }
                                     )
                                 } else Modifier
                             )
@@ -496,6 +523,10 @@ internal fun ImageEditorDialog(
                                 val offsetX = (size.width - fitWidth) / 2f
                                 val offsetY = (size.height - fitHeight) / 2f
                                 if (!showOriginalPreview) {
+                                    cloneSource?.let { sourcePoint ->
+                                        drawCircle(androidx.compose.ui.graphics.Color.Magenta, 7.dp.toPx(), Offset(offsetX + sourcePoint.first * fitWidth, offsetY + sourcePoint.second * fitHeight))
+                                        drawCircle(androidx.compose.ui.graphics.Color.White, 9.dp.toPx(), Offset(offsetX + sourcePoint.first * fitWidth, offsetY + sourcePoint.second * fitHeight), style = Stroke(width = 1.5.dp.toPx()))
+                                    }
                                     ocrRegions.forEach { region ->
                                         val selected = region == selectedOcrRegion
                                         drawRect(
@@ -650,6 +681,12 @@ internal fun ImageEditorDialog(
                     }
                 }
                 Text(if (eraserMode) "Borrador activo: elimina trazos completos incluso si rozas un segmento. Puedes recuperarlos con Rehacer." else "Activa Dibujar y arrastra el dedo sobre la imagen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                Text("Clonar fondo", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { cloneMode = true; cloneSourceMode = true; drawingMode = false; shapeMode = null; eraserMode = false; cropMode = false; effectMode = null; activeClonePoints = emptyList() }, enabled = !loading && !saving) { Text(if (cloneSourceMode) "Toca el origen…" else "Elegir origen") }
+                    TextButton(onClick = { cloneMode = false; cloneSourceMode = false; activeClonePoints = emptyList() }, enabled = !loading && !saving && cloneMode) { Text("Terminar clonado") }
+                }
+                if (cloneMode) Text(if (cloneSourceMode) "Toca una zona limpia para tomarla como origen." else if (cloneSource == null) "Selecciona primero un punto de origen." else "Arrastra sobre la zona que deseas reparar. El pincel mantiene el desplazamiento desde el origen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Ocultar información", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                     TextButton(onClick = { effectMode = if (effectMode == "pixelate") null else "pixelate"; drawingMode = false; eraserMode = false; cropMode = false }, enabled = !loading && !saving) { Text(if (effectMode == "pixelate") "Terminar pixelado" else "Pixelar") }
@@ -886,6 +923,7 @@ private fun renderEditedBitmap(
     overlayColor: Int,
     strokes: List<EditorStroke>,
     effects: List<EditorEffectStroke>,
+    cloneStrokes: List<EditorCloneStroke>,
     replacementRegion: OcrTextRegion?
 ): Bitmap {
     val bounded = cropToBounds(source, cropBounds)
@@ -965,6 +1003,22 @@ private fun renderEditedBitmap(
         canvas.restoreToCount(layer)
         if (small !== output && !small.isRecycled) small.recycle()
         maskBitmap.recycle()
+    }
+    cloneStrokes.forEach { stroke ->
+        val radius = (stroke.width * minOf(output.width, output.height) / 2f).coerceAtLeast(1f)
+        val samples = buildCloneStampSamples(stroke.source.first, stroke.source.second, stroke.points, output.width, output.height, radius)
+        if (samples.isNotEmpty()) {
+            val sourceSnapshot = output.copy(Bitmap.Config.ARGB_8888, false)
+            try {
+                samples.forEach { sample ->
+                    val path = android.graphics.Path().apply { addCircle(sample.targetX.toFloat(), sample.targetY.toFloat(), radius, android.graphics.Path.Direction.CW) }
+                    val save = canvas.save()
+                    canvas.clipPath(path)
+                    canvas.drawBitmap(sourceSnapshot, (sample.targetX - sample.sourceX).toFloat(), (sample.targetY - sample.sourceY).toFloat(), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    canvas.restoreToCount(save)
+                }
+            } finally { sourceSnapshot.recycle() }
+        }
     }
     strokes.forEach { stroke ->
         val points = stroke.points
@@ -1089,9 +1143,10 @@ private fun saveEditedOverOriginal(
     overlayColor: Int,
     strokes: List<EditorStroke>,
     effects: List<EditorEffectStroke>,
+    cloneStrokes: List<EditorCloneStroke>,
     replacementRegion: OcrTextRegion?
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, replacementRegion)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, replacementRegion)
     try {
         // Preserve the exact source bytes before attempting any overwrite.
         OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
