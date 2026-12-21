@@ -894,18 +894,23 @@ internal fun ImageEditorDialog(
                 }
                 if (ocrRegions.isNotEmpty()) {
                     Text("Selecciona una región para preparar su sustitución:", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                    ocrRegions.forEachIndexed { index, region ->
-                        FilterChip(
-                            selected = selectedOcrRegion == region,
-                            onClick = {
-                                selectedOcrRegion = region
-                                overlayText = region.text.take(160)
-                                overlayX = ((region.left + region.right) / 2f).coerceIn(0.05f, 0.95f)
-                                overlayY = ((region.top + region.bottom) / 2f).coerceIn(0.05f, 0.95f)
-                            },
-                            enabled = !loading && !saving,
-                            label = { Text("${index + 1}. ${region.text.take(42)}", maxLines = 1) }
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    ) {
+                        ocrRegions.forEachIndexed { index, region ->
+                            FilterChip(
+                                selected = selectedOcrRegion == region,
+                                onClick = {
+                                    selectedOcrRegion = region
+                                    overlayText = region.text.take(160)
+                                    overlayX = ((region.left + region.right) / 2f).coerceIn(0.05f, 0.95f)
+                                    overlayY = ((region.top + region.bottom) / 2f).coerceIn(0.05f, 0.95f)
+                                },
+                                enabled = !loading && !saving,
+                                label = { Text("${index + 1}. ${region.text.take(42)}", maxLines = 1) }
+                            )
+                        }
                     }
                 }
                 selectedOcrRegion?.let {
