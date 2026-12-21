@@ -21,6 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -80,6 +82,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -414,6 +417,7 @@ fun KVisorApp(
     KVisorTheme(mode = themeMode) {
         Scaffold(
             topBar = {
+                Column {
                 TopAppBar(
                     title = {
                         Text(
@@ -504,7 +508,36 @@ fun KVisorApp(
                         }
                     }
                 )
-            }
+                if (!showPrivateVault && selectedUris.isEmpty() && hasPermission) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SmartCollection.entries.forEach { collection ->
+                            val count = when (collection) {
+                                SmartCollection.ALL -> images.size
+                                SmartCollection.FAVORITES -> images.count { it.uri.toString() in favoriteUris }
+                                SmartCollection.SCREENSHOTS -> images.count { it.isScreenshot() }
+                                SmartCollection.CAMERA -> images.count { it.isCameraPhoto() }
+                                SmartCollection.DUPLICATES -> duplicateUris.size
+                                SmartCollection.SIMILAR -> similarUris.size
+                            }
+                            FilterChip(
+                                selected = selectedSmartCollection == collection && selectedAlbum == null && !showFavoritesOnly,
+                                onClick = {
+                                    selectedSmartCollection = collection
+                                    selectedAlbum = null
+                                    showFavoritesOnly = false
+                                },
+                                label = { Text("${collection.title} · $count") }
+                            )
+                        }
+                    }
+                }
+                }
         ) { padding ->
             if (showPrivateVault) {
                 PrivateVaultScreen(
