@@ -32,4 +32,24 @@ class EditorBitmapSamplingTest {
         assertEquals(1, calculateEditorSampleSize(-10))
         assertEquals(1, calculateEditorSampleSize(100, 0))
     }
+
+    @Test
+    fun previewSizeDoesNotUpscaleImagesThatAlreadyFit() {
+        assertEquals(1200 to 800, calculateEditorPreviewSize(1200, 800))
+        assertEquals(800 to 1200, calculateEditorPreviewSize(800, 1200))
+    }
+
+    @Test
+    fun previewSizeBoundsLargestEdgeAndPreservesAspectRatio() {
+        assertEquals(1600 to 900, calculateEditorPreviewSize(4000, 2250))
+        assertEquals(900 to 1600, calculateEditorPreviewSize(2250, 4000))
+        assertEquals(1600 to 1600, calculateEditorPreviewSize(6000, 6000))
+    }
+
+    @Test
+    fun previewSizeHandlesInvalidDimensionsSafely() {
+        assertEquals(1 to 1, calculateEditorPreviewSize(0, 100))
+        assertEquals(1 to 1, calculateEditorPreviewSize(100, -1))
+        assertEquals(1 to 1, calculateEditorPreviewSize(100, 100, 0))
+    }
 }
