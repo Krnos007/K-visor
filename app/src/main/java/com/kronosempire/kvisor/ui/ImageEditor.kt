@@ -62,7 +62,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -332,8 +331,11 @@ internal fun ImageEditorDialog(
         scope.launch(NonCancellable) {
             val result = try {
                 withContext(Dispatchers.IO) {
-                    bitmapRenderMutex.withLock {
+                    bitmapRenderMutex.lock()
+                    try {
                         runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                    } finally {
+                        bitmapRenderMutex.unlock()
                     }
                 }
             } finally {
@@ -462,7 +464,8 @@ internal fun ImageEditorDialog(
         try {
             // Do not interrupt synchronous bitmap work midway. If this effect is
             // superseded, discard the completed bitmap instead of publishing it.
-            bitmapRenderMutex.withLock {
+            bitmapRenderMutex.lock()
+            try {
                 if (previewJob?.isActive == true && !editorDisposed.get()) {
                     withContext(NonCancellable + Dispatchers.Default) {
                         // Assign inside the non-cancellable block. If cancellation
@@ -470,6 +473,8 @@ internal fun ImageEditorDialog(
                         nextPreview = renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
                     }
                 }
+            } finally {
+                bitmapRenderMutex.unlock()
             }
             if (previewJob?.isActive == true && !editorDisposed.get()) {
                 val previousPreview = preview
@@ -892,8 +897,11 @@ internal fun ImageEditorDialog(
                         scope.launch(NonCancellable) {
                             val result = try {
                                 withContext(Dispatchers.IO) {
-                                    bitmapRenderMutex.withLock {
+                                    bitmapRenderMutex.lock()
+                                    try {
                                         runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
+                                    } finally {
+                                        bitmapRenderMutex.unlock()
                                     }
                                 }
                             } finally {
