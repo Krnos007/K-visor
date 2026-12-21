@@ -260,6 +260,16 @@ internal fun ImageEditorDialog(
     var undoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var redoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var lastSnapshot by remember(source) { mutableStateOf<EditorSnapshot?>(null) }
+
+    // Discard only unfinished pointer gestures when switching tools. Committed
+    // edits remain in their lists and therefore stay available to undo/redo.
+    fun clearPendingGesture() {
+        activeStroke = null
+        activeEraserPoints = emptyList()
+        activeEffectPoints = emptyList()
+        activeClonePoints = emptyList()
+        cropDragBase = null
+    }
     fun currentSnapshot() = EditorSnapshot(
         rotation, straighten, cropRatio, cropBounds?.let { Rect(it.left, it.top, it.right, it.bottom) }, brightness, contrast, saturation,
         overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), cloneStrokes.toList(), selectedOcrRegion
@@ -789,7 +799,7 @@ internal fun ImageEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     FilterChip(
                         selected = cropMode,
-                        onClick = { cropMode = !cropMode; drawingMode = false; shapeMode = null; eraserMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false },
+                        onClick = { clearPendingGesture(); cropMode = !cropMode; drawingMode = false; shapeMode = null; eraserMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false },
                         enabled = !loading && !saving && rotation == 0 && straighten == 0f && cropRatio == null,
                         label = { Text(if (cropMode) "Marca el área…" else "Recorte libre") }
                     )
@@ -818,13 +828,13 @@ internal fun ImageEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     FilterChip(
                         selected = drawingMode && !eraserMode,
-                        onClick = { drawingMode = !drawingMode; shapeMode = null; eraserMode = false; cropMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false; activeEraserPoints = emptyList() },
+                        onClick = { clearPendingGesture(); drawingMode = !drawingMode; shapeMode = null; eraserMode = false; cropMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false; activeEraserPoints = emptyList() },
                         enabled = !loading && !saving,
                         label = { Text(if (drawingMode && !eraserMode) "Dibujando" else "Dibujar") }
                     )
                     FilterChip(
                         selected = eraserMode,
-                        onClick = { drawingMode = true; eraserMode = !eraserMode; shapeMode = null; cropMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false; activeStroke = null; activeEraserPoints = emptyList() },
+                        onClick = { clearPendingGesture(); drawingMode = true; eraserMode = !eraserMode; shapeMode = null; cropMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false; activeStroke = null; activeEraserPoints = emptyList() },
                         enabled = !loading && !saving,
                         label = { Text(if (eraserMode) "Borrador activo" else "Borrador") }
                     )
@@ -835,6 +845,7 @@ internal fun ImageEditorDialog(
                         FilterChip(
                             selected = shapeMode == mode,
                             onClick = {
+                                clearPendingGesture()
                                 shapeMode = if (shapeMode == mode) null else mode
                                 drawingMode = false; eraserMode = false; cropMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false
                             },
@@ -853,21 +864,21 @@ internal fun ImageEditorDialog(
                 Text(if (eraserMode) "Borrador activo: elimina trazos completos incluso si rozas un segmento. Puedes recuperarlos con Rehacer." else "Activa Dibujar y arrastra el dedo sobre la imagen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Clonar fondo", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    FilterChip(selected = cloneMode && cloneSourceMode, onClick = { cloneMode = true; cloneSourceMode = true; drawingMode = false; shapeMode = null; eraserMode = false; cropMode = false; effectMode = null; activeClonePoints = emptyList() }, enabled = !loading && !saving, label = { Text(if (cloneSourceMode) "Toca el origen…" else "Elegir origen") })
-                    FilterChip(selected = cloneMode && !cloneSourceMode, onClick = { if (cloneMode) { cloneMode = false; cloneSourceMode = false; activeClonePoints = emptyList() } }, enabled = !loading && !saving && cloneMode, label = { Text("Terminar clonado") })
+                    FilterChip(selected = cloneMode && cloneSourceMode, onClick = { clearPendingGesture(); cloneMode = true; cloneSourceMode = true; drawingMode = false; shapeMode = null; eraserMode = false; cropMode = false; effectMode = null; activeClonePoints = emptyList() }, enabled = !loading && !saving, label = { Text(if (cloneSourceMode) "Toca el origen…" else "Elegir origen") })
+                    FilterChip(selected = cloneMode && !cloneSourceMode, onClick = { clearPendingGesture(); if (cloneMode) { cloneMode = false; cloneSourceMode = false; activeClonePoints = emptyList() } }, enabled = !loading && !saving && cloneMode, label = { Text("Terminar clonado") })
                 }
                 if (cloneMode) Text(if (cloneSourceMode) "Toca una zona limpia para tomarla como origen." else if (cloneSource == null) "Selecciona primero un punto de origen." else "Arrastra sobre la zona que deseas reparar. El pincel mantiene el desplazamiento desde el origen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Ocultar información", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     FilterChip(
                         selected = effectMode == "pixelate",
-                        onClick = { effectMode = if (effectMode == "pixelate") null else "pixelate"; drawingMode = false; shapeMode = null; eraserMode = false; cropMode = false; cloneMode = false; cloneSourceMode = false },
+                        onClick = { clearPendingGesture(); effectMode = if (effectMode == "pixelate") null else "pixelate"; drawingMode = false; shapeMode = null; eraserMode = false; cropMode = false; cloneMode = false; cloneSourceMode = false },
                         enabled = !loading && !saving,
                         label = { Text(if (effectMode == "pixelate") "Pixelado activo" else "Pixelar") }
                     )
                     FilterChip(
                         selected = effectMode == "blur",
-                        onClick = { effectMode = if (effectMode == "blur") null else "blur"; drawingMode = false; shapeMode = null; eraserMode = false; cropMode = false; cloneMode = false; cloneSourceMode = false },
+                        onClick = { clearPendingGesture(); effectMode = if (effectMode == "blur") null else "blur"; drawingMode = false; shapeMode = null; eraserMode = false; cropMode = false; cloneMode = false; cloneSourceMode = false },
                         enabled = !loading && !saving,
                         label = { Text(if (effectMode == "blur") "Desenfoque activo" else "Desenfocar") }
                     )
