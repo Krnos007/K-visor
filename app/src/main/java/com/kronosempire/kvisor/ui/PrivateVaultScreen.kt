@@ -46,6 +46,7 @@ import androidx.fragment.app.FragmentActivity
 import coil3.compose.AsyncImage
 import com.kronosempire.kvisor.vault.PrivateVaultStore
 import com.kronosempire.kvisor.vault.VaultPinSecurity
+import com.kronosempire.kvisor.vault.VaultOcrEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,6 +55,7 @@ import kotlinx.coroutines.withContext
 internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { PrivateVaultStore(context.applicationContext) }
+    val vaultOcr = remember { VaultOcrEngine(context.applicationContext, store) }
     val pinSecurity = remember { VaultPinSecurity(context.applicationContext) }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -69,6 +71,12 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     var selected by remember { mutableStateOf<PrivateVaultStore.Item?>(null) }
     var pendingDelete by remember { mutableStateOf<PrivateVaultStore.Item?>(null) }
     var pickerInProgress by remember { mutableStateOf(false) }
+    var vaultSearch by remember { mutableStateOf("") }
+    var ocrText by remember { mutableStateOf<String?>(null) }
+    var ocrBusy by remember { mutableStateOf(false) }
+    val filteredItems = remember(items, vaultSearch) {
+        if (vaultSearch.isBlank()) items else items.filter { it.displayName.contains(vaultSearch, ignoreCase = true) }
+    }
 
     fun refresh() {
         scope.launch {
@@ -134,6 +142,8 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                 unlocked = false
                 items = emptyList()
                 selected = null
+                ocrText = null
+                vaultSearch = ""
                 pendingDelete = null
                 showPinEntry = false
                 pin = ""
@@ -170,16 +180,17 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                     importLauncher.launch("image/*")
                 }, enabled = !busy) { Text("Importar imagen") }
             }
+            OutlinedTextField(value = vaultSearch, onValueChange = { vaultSearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Buscar por nombre") })
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (busy && items.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            } else if (items.isEmpty()) {
+            } else if (filteredItems.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("El baúl está vacío. Importa una imagen para guardar una copia cifrada.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (items.isEmpty()) "El baúl está vacío. Importa una imagen para guardar una copia cifrada." else "No hay imágenes que coincidan con la búsqueda.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                    items(items, key = { it.id }) { item ->
+                    items(filteredItems, key = { it.id }) { item ->
                         Card(onClick = { selected = item }, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(item.displayName, modifier = Modifier.weight(1f), maxLines = 2)
@@ -251,13 +262,28 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
             onDispose { runCatching { stream?.close() } }
         }
         AlertDialog(
-            onDismissRequest = { selected = null },
+            onDismissRequest = { selected = null; ocrText = null },
             title = { Text(item.displayName) },
             text = {
-                if (stream != null) AsyncImage(model = stream, contentDescription = item.displayName, modifier = Modifier.fillMaxWidth().height(360.dp), contentScale = ContentScale.Fit)
-                else Text("No se pudo abrir la imagen cifrada.", color = MaterialTheme.colorScheme.error)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (stream != null) AsyncImage(model = stream, contentDescription = item.displayName, modifier = Modifier.fillMaxWidth().height(280.dp), contentScale = ContentScale.Fit)
+                    else Text("No se pudo abrir la imagen cifrada.", color = MaterialTheme.colorScheme.error)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = {
+                            ocrBusy = true; ocrText = null
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { runCatching { vaultOcr.recognize(item.id) } }
+                                result.onSuccess { ocrText = it ?: "No se encontró texto en esta imagen." }
+                                    .onFailure { ocrText = "No se pudo reconocer el texto: " + (it.message ?: "error") }
+                                ocrBusy = false
+                            }
+                        }, enabled = !ocrBusy) { Text("Reconocer texto") }
+                        if (ocrBusy) CircularProgressIndicator(modifier = Modifier.height(24.dp))
+                    }
+                    ocrText?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
             },
-            confirmButton = { TextButton(onClick = { selected = null }) { Text("Cerrar") } }
+            confirmButton = { TextButton(onClick = { selected = null; ocrText = null }) { Text("Cerrar") } }
         )
     }
 
