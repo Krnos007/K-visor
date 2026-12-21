@@ -16,7 +16,8 @@ class EditorBitmapSamplingTest {
         assertEquals(2, calculateEditorSampleSize(8192))
         assertEquals(4, calculateEditorSampleSize(8193))
         assertEquals(4, calculateEditorSampleSize(16384))
-        assertEquals(8, calculateEditorSampleSize(32769))
+        assertEquals(8, calculateEditorSampleSize(32768))
+        assertEquals(16, calculateEditorSampleSize(32769))
     }
 
     @Test
