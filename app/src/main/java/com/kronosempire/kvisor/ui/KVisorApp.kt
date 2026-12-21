@@ -236,6 +236,7 @@ fun KVisorApp(
     var trashEntries by remember { mutableStateOf<List<TrashEntry>>(emptyList()) }
     var trashedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showTrash by remember { mutableStateOf(false) }
+    var showPrivateVault by remember { mutableStateOf(false) }
     var showPinSetup by remember { mutableStateOf(false) }
     var showPinEntry by remember { mutableStateOf(false) }
     var showTrashConfirm by remember { mutableStateOf(false) }
@@ -403,7 +404,7 @@ fun KVisorApp(
                 TopAppBar(
                     title = {
                         Text(
-                            if (selectedUris.isNotEmpty()) "${selectedUris.size} seleccionadas" else if (galleryLayout == GalleryLayout.PINTEREST) "Mi tablero" else "K-visor",
+                            if (showPrivateVault) "Baúl privado" else if (selectedUris.isNotEmpty()) "${selectedUris.size} seleccionadas" else if (galleryLayout == GalleryLayout.PINTEREST) "Mi tablero" else "K-visor",
                             style = MaterialTheme.typography.titleLarge
                         )
                     },
@@ -433,6 +434,7 @@ fun KVisorApp(
                                 Icon(Icons.Outlined.Share, contentDescription = "Compartir selección")
                             }
                         } else {
+                            TextButton(onClick = { showPrivateVault = true }) { Text("Baúl") }
                             IconButton(onClick = ::unlockTrash) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Papelera protegida")
                             }
@@ -473,7 +475,12 @@ fun KVisorApp(
                 )
             }
         ) { padding ->
-            when {
+            if (showPrivateVault) {
+                PrivateVaultScreen(
+                    modifier = Modifier.padding(padding),
+                    onClose = { showPrivateVault = false }
+                )
+            } else when {
                 !hasPermission -> PermissionState(
                     modifier = Modifier.padding(padding),
                     onRequest = ::requestPermission
