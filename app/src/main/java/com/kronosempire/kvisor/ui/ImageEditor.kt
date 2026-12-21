@@ -767,16 +767,19 @@ private suspend fun detectOcrRegions(bitmap: Bitmap): List<OcrTextRegion> =
             recognizer.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener { result ->
                     if (completed.compareAndSet(false, true)) {
-                        val regions = result.textBlocks.mapNotNull { block ->
-                            val bounds = block.boundingBox ?: return@mapNotNull null
-                            OcrTextRegion(
-                                block.text.trim(),
-                                (bounds.left.toFloat() / bitmap.width).coerceIn(0f, 1f),
-                                (bounds.top.toFloat() / bitmap.height).coerceIn(0f, 1f),
-                                (bounds.right.toFloat() / bitmap.width).coerceIn(0f, 1f),
-                                (bounds.bottom.toFloat() / bitmap.height).coerceIn(0f, 1f)
-                            ).takeIf { it.text.isNotBlank() }
-                        }
+                        val regions = result.textBlocks
+                            .flatMap { block -> block.lines }
+                            .mapNotNull { line ->
+                                val bounds = line.boundingBox ?: return@mapNotNull null
+                                OcrTextRegion(
+                                    line.text.trim(),
+                                    (bounds.left.toFloat() / bitmap.width).coerceIn(0f, 1f),
+                                    (bounds.top.toFloat() / bitmap.height).coerceIn(0f, 1f),
+                                    (bounds.right.toFloat() / bitmap.width).coerceIn(0f, 1f),
+                                    (bounds.bottom.toFloat() / bitmap.height).coerceIn(0f, 1f)
+                                ).takeIf { it.text.isNotBlank() }
+                            }
+                            .sortedWith(compareBy<OcrTextRegion> { it.top }.thenBy { it.left })
                         continuation.resume(regions)
                     }
                     close()
@@ -801,8 +804,8 @@ private fun mixColor(a: Int, b: Int, t: Float): Int = android.graphics.Color.arg
     mixChannel(android.graphics.Color.blue(a), android.graphics.Color.blue(b), t)
 )
 
-/** Reconstructs an OCR box by interpolating colors sampled beyond its four edges. */
-private fun reconstructOcrBackground(bitmap: Bitmap, canvas: Canvas, region: OcrTextRegion) {
+/** Reconstructs an OCR line from edge samples using one scanline buffer to limit peak memory. */
+private fun reconstructOcrBackground(bitmap: Bitmap, region: OcrTextRegion) {
     val margin = (minOf(bitmap.width, bitmap.height) * 0.0025f).toInt().coerceAtLeast(2)
     val left = ((region.left * bitmap.width).toInt() - margin).coerceIn(0, bitmap.width - 1)
     val top = ((region.top * bitmap.height).toInt() - margin).coerceIn(0, bitmap.height - 1)
@@ -811,23 +814,25 @@ private fun reconstructOcrBackground(bitmap: Bitmap, canvas: Canvas, region: Ocr
     val width = right - left
     val height = bottom - top
     if (width < 2 || height < 2) return
-    val topColors = IntArray(width) { x -> bitmap.getPixel(left + x, (top - 1).coerceAtLeast(0)) }
-    val bottomColors = IntArray(width) { x -> bitmap.getPixel(left + x, bottom.coerceAtMost(bitmap.height - 1)) }
-    val leftColors = IntArray(height) { y -> bitmap.getPixel((left - 1).coerceAtLeast(0), top + y) }
-    val rightColors = IntArray(height) { y -> bitmap.getPixel(right.coerceAtMost(bitmap.width - 1), top + y) }
-    val pixels = IntArray(width * height)
+    val sampleTopY = (top - 1).coerceAtLeast(0)
+    val sampleBottomY = bottom.coerceAtMost(bitmap.height - 1)
+    val sampleLeftX = (left - 1).coerceAtLeast(0)
+    val sampleRightX = right.coerceAtMost(bitmap.width - 1)
+    val topColors = IntArray(width) { x -> bitmap.getPixel(left + x, sampleTopY) }
+    val bottomColors = IntArray(width) { x -> bitmap.getPixel(left + x, sampleBottomY) }
+    val row = IntArray(width)
     for (y in 0 until height) {
         val ty = y.toFloat() / (height - 1).coerceAtLeast(1)
+        val edgeLeft = bitmap.getPixel(sampleLeftX, top + y)
+        val edgeRight = bitmap.getPixel(sampleRightX, top + y)
         for (x in 0 until width) {
             val tx = x.toFloat() / (width - 1).coerceAtLeast(1)
-            val horizontal = mixColor(leftColors[y], rightColors[y], tx)
+            val horizontal = mixColor(edgeLeft, edgeRight, tx)
             val vertical = mixColor(topColors[x], bottomColors[x], ty)
-            pixels[y * width + x] = mixColor(horizontal, vertical, 0.5f)
+            row[x] = mixColor(horizontal, vertical, 0.5f)
         }
+        bitmap.setPixels(row, 0, width, left, top + y, width, 1)
     }
-    val patch = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-    canvas.drawBitmap(patch, left.toFloat(), top.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG))
-    patch.recycle()
 }
 
 private fun cropToBounds(source: Bitmap, bounds: Rect?): Bitmap {
@@ -899,7 +904,7 @@ private fun renderEditedBitmap(
     val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
     canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
-    if (replacementRegion != null) reconstructOcrBackground(output, canvas, replacementRegion)
+    if (replacementRegion != null) reconstructOcrBackground(output, replacementRegion)
     effects.forEach { effect ->
         if (effect.points.isEmpty()) return@forEach
         val factor = if (effect.mode == "pixelate") 22 else 6
