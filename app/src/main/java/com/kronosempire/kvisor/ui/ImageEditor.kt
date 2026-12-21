@@ -966,7 +966,8 @@ private fun renderEditedBitmap(
         postRotate(straighten)
     }
     val rotated = Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, matrix, true)
-    if (cropped !== source && !cropped.isRecycled) cropped.recycle()
+    // Keep aliased bitmaps alive: createBitmap may return its input for an identity transform.
+    if (cropped !== source && cropped !== rotated && !cropped.isRecycled) cropped.recycle()
     val colorMatrix = ColorMatrix().apply {
         setSaturation(saturation)
         val scale = contrast
@@ -981,6 +982,7 @@ private fun renderEditedBitmap(
     val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
     canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
+    if (rotated !== source && !rotated.isRecycled) rotated.recycle()
     if (replacementRegion != null) reconstructOcrBackground(output, replacementRegion)
     effects.forEach { effect ->
         if (effect.points.isEmpty()) return@forEach
