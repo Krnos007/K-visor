@@ -203,6 +203,7 @@ fun KVisorApp(
         )
     }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     val appearancePrefs = remember { context.getSharedPreferences("kvisor_appearance", Context.MODE_PRIVATE) }
     var themeMode by remember {
         mutableStateOf(runCatching {
@@ -447,45 +448,45 @@ fun KVisorApp(
                             }
                         } else {
                             TextButton(onClick = { showPrivateVault = true }) { Text("Baúl") }
-                            IconButton(onClick = ::unlockTrash) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Papelera protegida")
-                            }
-                            IconButton(onClick = {
-                                galleryLayout = if (galleryLayout == GalleryLayout.GRID) GalleryLayout.PINTEREST else GalleryLayout.GRID
-                                selectedSmartCollection = SmartCollection.ALL
-                                selectedAlbum = null
-                                showFavoritesOnly = false
-                            }) {
-                                Icon(Icons.Outlined.ViewQuilt, contentDescription = if (galleryLayout == GalleryLayout.GRID) "Abrir tablero visual" else "Volver a galería")
-                            }
-                            Box {
-                                TextButton(onClick = { showSortMenu = true }) { Text("Ordenar") }
-                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                    GallerySort.entries.forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { Text(option.label) },
-                                            onClick = {
-                                                sortOption = option
-                                                sortPrefs.edit().putString("option", option.name).apply()
-                                                showSortMenu = false
-                                            },
-                                            leadingIcon = if (sortOption == option) {
-                                                { Text("✓", color = MaterialTheme.colorScheme.primary) }
-                                            } else null
-                                        )
-                                    }
-                                }
-                            }
-                            IconButton(onClick = { showAlbums = true }) {
-                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Álbumes")
-                            }
                             IconButton(onClick = { showSearch = true }) {
                                 Icon(Icons.Outlined.Search, contentDescription = "Buscar imágenes")
                             }
-                            IconButton(onClick = { showAppearanceSettings = true }) {
-                                Icon(Icons.Outlined.Settings, contentDescription = "Configuración de apariencia")
+                            Box {
+                                TextButton(onClick = { showMoreMenu = true }) { Text("Más") }
+                                DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Papelera protegida") },
+                                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+                                        onClick = { showMoreMenu = false; unlockTrash() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (galleryLayout == GalleryLayout.GRID) "Abrir tablero visual" else "Volver a galería") },
+                                        leadingIcon = { Icon(Icons.Outlined.ViewQuilt, contentDescription = null) },
+                                        onClick = {
+                                            galleryLayout = if (galleryLayout == GalleryLayout.GRID) GalleryLayout.PINTEREST else GalleryLayout.GRID
+                                            selectedSmartCollection = SmartCollection.ALL
+                                            selectedAlbum = null
+                                            showFavoritesOnly = false
+                                            showMoreMenu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Ordenar · ${sortOption.label}") },
+                                        onClick = { showMoreMenu = false; showSortMenu = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Álbumes y colecciones") },
+                                        leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, contentDescription = null) },
+                                        onClick = { showMoreMenu = false; showAlbums = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Apariencia") },
+                                        leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                                        onClick = { showMoreMenu = false; showAppearanceSettings = true }
+                                    )
+                                }
                             }
-                        }
+                        }               }
                     }
                 )
             }
