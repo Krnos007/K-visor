@@ -965,7 +965,12 @@ private fun renderEditedBitmap(
         postRotate(rotation.toFloat())
         postRotate(straighten)
     }
-    val rotated = Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, matrix, true)
+    val rotated = try {
+        Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, matrix, true)
+    } catch (failure: Throwable) {
+        if (cropped !== source && !cropped.isRecycled) cropped.recycle()
+        throw failure
+    }
     // Keep aliased bitmaps alive: createBitmap may return its input for an identity transform.
     if (cropped !== source && cropped !== rotated && !cropped.isRecycled) cropped.recycle()
     val colorMatrix = ColorMatrix().apply {
@@ -979,7 +984,12 @@ private fun renderEditedBitmap(
             0f, 0f, 0f, 1f, 0f
         )))
     }
-    val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
+    val output = try {
+        Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
+    } catch (failure: Throwable) {
+        if (rotated !== source && !rotated.isRecycled) rotated.recycle()
+        throw failure
+    }
     val canvas = Canvas(output)
     try {
         canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
@@ -1186,8 +1196,9 @@ private fun renderEditedBitmap(
     }
         return output
     } catch (failure: Throwable) {
-        // A failed render must not leave a full-resolution output bitmap allocated.
+        // A failed render must not leave temporary full-resolution bitmaps allocated.
         if (!output.isRecycled) output.recycle()
+        if (rotated !== source && !rotated.isRecycled) rotated.recycle()
         throw failure
     }
 }
