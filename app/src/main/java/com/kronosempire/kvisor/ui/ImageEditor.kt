@@ -308,7 +308,9 @@ internal fun ImageEditorDialog(
         if (!activeSave.compareAndSet(false, true)) return
         saving = true
         error = null
-        scope.launch {
+        // Detach the save from composition cancellation: synchronous bitmap rendering
+        // must finish before the source can be recycled by editor disposal.
+        scope.launch(NonCancellable) {
             val result = try {
                 withContext(Dispatchers.IO) {
                     runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
@@ -317,9 +319,11 @@ internal fun ImageEditorDialog(
                 activeSave.set(false)
                 if (editorDisposed.get() && !bitmap.isRecycled) bitmap.recycle()
             }
-            saving = false
-            result.onSuccess { onSaved(source) }
-                .onFailure { error = it.message ?: "No se pudo guardar sobre el original." }
+            if (!editorDisposed.get()) {
+                saving = false
+                result.onSuccess { onSaved(source) }
+                    .onFailure { error = it.message ?: "No se pudo guardar sobre el original." }
+            }
         }
     }
 
@@ -807,7 +811,7 @@ internal fun ImageEditorDialog(
                         if (!activeSave.compareAndSet(false, true)) return@TextButton
                         saving = true
                         error = null
-                        scope.launch {
+                        scope.launch(NonCancellable) {
                             val result = try {
                                 withContext(Dispatchers.IO) {
                                     runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) }
@@ -816,8 +820,10 @@ internal fun ImageEditorDialog(
                                 activeSave.set(false)
                                 if (editorDisposed.get() && !bitmap.isRecycled) bitmap.recycle()
                             }
-                            saving = false
-                            result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
+                            if (!editorDisposed.get()) {
+                                saving = false
+                                result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
+                            }
                         }
                     }
                 ) { Text("Guardar copia") }
