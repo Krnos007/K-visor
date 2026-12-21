@@ -1,5 +1,7 @@
 package com.kronosempire.kvisor.ui
 
+import kotlin.math.roundToInt
+
 /** Coons-patch interpolation that matches all four sampled edges exactly. */
 internal fun interpolateOcrBackgroundColor(
     top: Int,
@@ -25,7 +27,7 @@ internal fun interpolateOcrBackgroundColor(
             channel(bottom, shift) * ty +
             channel(left, shift) * (1f - tx) +
             channel(right, shift) * tx - corner
-        return value.toInt().coerceIn(0, 255)
+        return value.roundToInt().coerceIn(0, 255)
     }
     return (interpolate(24) shl 24) or (interpolate(16) shl 16) or
         (interpolate(8) shl 8) or interpolate(0)
