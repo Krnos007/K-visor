@@ -124,6 +124,37 @@ private fun segmentsIntersect(
         (kotlin.math.abs(o4) <= 0.000001f && onSegment(c, b, d))
 }
 
+private fun strokeGeometryPoints(stroke: EditorStroke): List<Pair<Float, Float>> {
+    val points = stroke.points
+    if (stroke.shape == "freehand" || points.size < 2) return points
+    val a = points.first()
+    val b = points.last()
+    return when (stroke.shape) {
+        "rectangle", "highlight" -> {
+            val left = minOf(a.first, b.first); val right = maxOf(a.first, b.first)
+            val top = minOf(a.second, b.second); val bottom = maxOf(a.second, b.second)
+            listOf(left to top, right to top, right to bottom, left to bottom, left to top)
+        }
+        "ellipse" -> {
+            val cx = (a.first + b.first) / 2f; val cy = (a.second + b.second) / 2f
+            val rx = kotlin.math.abs(b.first - a.first) / 2f; val ry = kotlin.math.abs(b.second - a.second) / 2f
+            (0..48).map { index ->
+                val angle = index * (2.0 * Math.PI / 48.0)
+                (cx + rx * kotlin.math.cos(angle)).toFloat() to (cy + ry * kotlin.math.sin(angle)).toFloat()
+            }
+        }
+        "arrow" -> {
+            val dx = b.first - a.first; val dy = b.second - a.second
+            val angle = kotlin.math.atan2(dy, dx)
+            val head = 0.035f
+            val left = (b.first - head * kotlin.math.cos(angle - 0.5f)).toFloat() to (b.second - head * kotlin.math.sin(angle - 0.5f)).toFloat()
+            val right = (b.first - head * kotlin.math.cos(angle + 0.5f)).toFloat() to (b.second - head * kotlin.math.sin(angle + 0.5f)).toFloat()
+            listOf(a, b, left, b, right)
+        }
+        else -> points
+    }
+}
+
 private fun strokeTouchesEraser(
     stroke: EditorStroke,
     eraserPoints: List<Pair<Float, Float>>,
@@ -135,7 +166,7 @@ private fun strokeTouchesEraser(
     val scale = minOf(imageWidth, imageHeight).toFloat().coerceAtLeast(1f)
     fun metric(point: Pair<Float, Float>) =
         (point.first * imageWidth / scale) to (point.second * imageHeight / scale)
-    val strokePoints = stroke.points.map(::metric)
+    val strokePoints = strokeGeometryPoints(stroke).map(::metric)
     val eraser = eraserPoints.map(::metric)
     val radiusSquared = radius * radius
 
