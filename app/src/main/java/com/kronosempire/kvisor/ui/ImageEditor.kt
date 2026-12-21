@@ -1211,6 +1211,7 @@ private fun saveEditedOverOriginal(
     replacementRegion: OcrTextRegion?
 ): Uri {
     val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, replacementRegion)
+    var overwriteMayHaveStarted = false
     try {
         // Preserve the exact source bytes before attempting any overwrite.
         OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
@@ -1224,6 +1225,9 @@ private fun saveEditedOverOriginal(
             "image/webp" -> Bitmap.CompressFormat.WEBP
             else -> error("Este formato no admite reemplazo seguro desde K-visor. El original permanece intacto; utiliza «Guardar copia».")
         }
+        // Some providers truncate as soon as the stream is opened. From this point,
+        // any failure must trigger restoration from the protected original backup.
+        overwriteMayHaveStarted = true
         val output = context.contentResolver.openOutputStream(sourceUri, "wt")
             ?: error("Android no permitió modificar esta imagen. Usa «Guardar copia» si no permite la edición.")
         output.use { stream ->
@@ -1234,10 +1238,12 @@ private fun saveEditedOverOriginal(
     } catch (failure: Throwable) {
         // A provider may fail after truncating the destination. Restore the
         // protected bytes immediately and retain the backup for manual recovery.
-        runCatching {
-            OriginalImageBackupStore(context).restoreBytesKeepingBackup(sourceUri)
-        }.onFailure { rollbackFailure ->
-            failure.addSuppressed(rollbackFailure)
+        if (overwriteMayHaveStarted) {
+            runCatching {
+                OriginalImageBackupStore(context).restoreBytesKeepingBackup(sourceUri)
+            }.onFailure { rollbackFailure ->
+                failure.addSuppressed(rollbackFailure)
+            }
         }
         throw failure
     } finally {
