@@ -666,15 +666,56 @@ private fun renderEditedBitmap(
     effects.forEach { effect ->
         if (effect.points.isEmpty()) return@forEach
         val factor = if (effect.mode == "pixelate") 22 else 6
-        val small = Bitmap.createScaledBitmap(output, (output.width / factor).coerceAtLeast(1), (output.height / factor).coerceAtLeast(1), effect.mode == "blur")
-        val mask = android.graphics.Path()
-        val radius = effect.width * minOf(output.width, output.height) / 2f
-        effect.points.forEach { point -> mask.addCircle(point.first * output.width, point.second * output.height, radius, android.graphics.Path.Direction.CW) }
-        canvas.save()
-        canvas.clipPath(mask)
-        canvas.drawBitmap(small, null, android.graphics.Rect(0, 0, output.width, output.height), Paint(if (effect.mode == "blur") Paint.FILTER_BITMAP_FLAG else 0))
-        canvas.restore()
+        val small = Bitmap.createScaledBitmap(
+            output,
+            (output.width / factor).coerceAtLeast(1),
+            (output.height / factor).coerceAtLeast(1),
+            effect.mode == "blur"
+        )
+        val maskBitmap = Bitmap.createBitmap(output.width, output.height, Bitmap.Config.ARGB_8888)
+        val maskCanvas = Canvas(maskBitmap)
+        val maskPath = android.graphics.Path()
+        effect.points.forEachIndexed { index, point ->
+            val x = point.first * output.width
+            val y = point.second * output.height
+            if (index == 0) maskPath.moveTo(x, y) else maskPath.lineTo(x, y)
+        }
+        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = (effect.width * minOf(output.width, output.height)).coerceAtLeast(2f)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        if (effect.points.size == 1) {
+            val point = effect.points.first()
+            maskCanvas.drawCircle(
+                point.first * output.width,
+                point.second * output.height,
+                maskPaint.strokeWidth / 2f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+            )
+        } else {
+            maskCanvas.drawPath(maskPath, maskPaint)
+        }
+        val layer = canvas.saveLayer(0f, 0f, output.width.toFloat(), output.height.toFloat(), null)
+        canvas.drawBitmap(
+            small,
+            null,
+            android.graphics.Rect(0, 0, output.width, output.height),
+            Paint(if (effect.mode == "blur") Paint.FILTER_BITMAP_FLAG else 0)
+        )
+        canvas.drawBitmap(
+            maskBitmap,
+            0f,
+            0f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+            }
+        )
+        canvas.restoreToCount(layer)
         small.recycle()
+        maskBitmap.recycle()
     }
     strokes.forEach { stroke ->
         val points = stroke.points
