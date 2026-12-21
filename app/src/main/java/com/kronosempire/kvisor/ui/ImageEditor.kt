@@ -810,10 +810,10 @@ internal fun ImageEditorDialog(
                     Text("Rotación: ${rotation}°")
                     TextButton(onClick = { rotation = (rotation + 90) % 360 }, enabled = !loading && !saving) { Text("Girar 90°") }
                 }
-                EditorSlider("Enderezar", straighten, -12f..12f, { straighten = it }, !loading && !saving)
-                EditorSlider("Brillo", brightness, -0.35f..0.35f, { brightness = it }, !loading && !saving)
-                EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving)
-                EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
+                EditorSlider("Enderezar", straighten, -12f..12f, { straighten = it }, !loading && !saving, defaultValue = 0f)
+                EditorSlider("Brillo", brightness, -0.35f..0.35f, { brightness = it }, !loading && !saving, defaultValue = 0f)
+                EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving, defaultValue = 1f)
+                EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving, defaultValue = 1f)
                 Text("Dibujo libre", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     FilterChip(
@@ -844,7 +844,7 @@ internal fun ImageEditorDialog(
                     }
                 }
                 if (shapeMode != null) Text("Arrastra sobre la imagen para colocar la forma. Usa el grosor y color seleccionados.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                EditorSlider("Grosor del trazo", brushWidth, 0.003f..0.04f, { brushWidth = it }, !loading && !saving)
+                EditorSlider("Grosor del trazo", brushWidth, 0.003f..0.04f, { brushWidth = it }, !loading && !saving, defaultValue = 0.012f)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     listOf(android.graphics.Color.WHITE to "Blanco", android.graphics.Color.BLACK to "Negro", android.graphics.Color.YELLOW to "Amarillo", android.graphics.Color.RED to "Rojo", android.graphics.Color.CYAN to "Cian").forEach { (color, label) ->
                         FilterChip(selected = brushColor == color, onClick = { brushColor = color }, enabled = !loading && !saving, label = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { Text("●", color = androidx.compose.ui.graphics.Color(color)); Text(label) } })
@@ -937,9 +937,9 @@ internal fun ImageEditorDialog(
                     TextButton(onClick = { overlayText = "" }, enabled = !loading && !saving) { Text("Eliminar texto original sin reemplazo") }
                 }
                 OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Texto nuevo o corregido") }, placeholder = { Text("Escribe el texto…") }, singleLine = false, maxLines = 3)
-                EditorSlider("Tamaño del texto", overlayScale, 0.025f..0.16f, { overlayScale = it }, !loading && !saving)
-                EditorSlider("Posición horizontal", overlayX, 0.05f..0.95f, { overlayX = it }, !loading && !saving)
-                EditorSlider("Posición vertical", overlayY, 0.05f..0.95f, { overlayY = it }, !loading && !saving)
+                EditorSlider("Tamaño del texto", overlayScale, 0.025f..0.16f, { overlayScale = it }, !loading && !saving, defaultValue = 0.075f)
+                EditorSlider("Posición horizontal", overlayX, 0.05f..0.95f, { overlayX = it }, !loading && !saving, defaultValue = 0.5f)
+                EditorSlider("Posición vertical", overlayY, 0.05f..0.95f, { overlayY = it }, !loading && !saving, defaultValue = 0.5f)
                 Text("Color del texto", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     listOf(
@@ -1024,10 +1024,23 @@ private fun EditorSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
-    enabled: Boolean
+    enabled: Boolean,
+    defaultValue: Float = range.start
 ) {
     Column {
-        Text("$label · ${String.format(Locale.getDefault(), "%.2f", value)}", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("$label · ${String.format(Locale.getDefault(), "%.2f", value)}", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+            if (kotlin.math.abs(value - defaultValue) > 0.0005f) {
+                TextButton(
+                    onClick = { onChange(defaultValue) },
+                    enabled = enabled
+                ) { Text("Restablecer") }
+            }
+        }
         Slider(value = value, onValueChange = onChange, valueRange = range, enabled = enabled)
     }
 }
