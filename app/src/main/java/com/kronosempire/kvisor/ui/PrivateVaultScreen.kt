@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -318,7 +321,34 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                             ) { Text("Siguiente") }
                         }
                     }
-                    if (stream != null) AsyncImage(model = stream, contentDescription = item.displayName, modifier = Modifier.fillMaxWidth().height(280.dp), contentScale = ContentScale.Fit)
+                    if (stream != null) AsyncImage(
+                        model = stream,
+                        contentDescription = item.displayName,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(280.dp)
+                            .pointerInput(item.id, selectedIndex, filteredItems.size) {
+                                var horizontalDrag = 0f
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        horizontalDrag += dragAmount
+                                    },
+                                    onDragEnd = {
+                                        val threshold = 72.dp.toPx()
+                                        when {
+                                            horizontalDrag <= -threshold && selectedIndex in 0 until filteredItems.lastIndex ->
+                                                selected = filteredItems[selectedIndex + 1]
+                                            horizontalDrag >= threshold && selectedIndex > 0 ->
+                                                selected = filteredItems[selectedIndex - 1]
+                                        }
+                                        horizontalDrag = 0f
+                                    },
+                                    onDragCancel = { horizontalDrag = 0f }
+                                )
+                            },
+                        contentScale = ContentScale.Fit
+                    )
                     else Text("No se pudo abrir la imagen cifrada.", color = MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = {
