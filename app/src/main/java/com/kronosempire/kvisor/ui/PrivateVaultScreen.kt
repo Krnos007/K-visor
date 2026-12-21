@@ -50,7 +50,9 @@ import coil3.compose.AsyncImage
 import com.kronosempire.kvisor.vault.PrivateVaultStore
 import com.kronosempire.kvisor.vault.VaultPinSecurity
 import com.kronosempire.kvisor.vault.VaultOcrEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -89,8 +91,15 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     LaunchedEffect(items, vaultSearch, unlocked) {
         ocrMatches = emptySet()
         if (unlocked && vaultSearch.isNotBlank()) {
+            delay(300)
             val ids = items.map { it.id }
-            ocrMatches = runCatching { vaultOcr.search(vaultSearch, ids) }.getOrDefault(emptySet())
+            try {
+                ocrMatches = vaultOcr.search(vaultSearch, ids)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ocrMatches = emptySet()
+            }
         }
     }
 
@@ -212,6 +221,9 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                         Card(onClick = { selected = item }, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(item.displayName, modifier = Modifier.weight(1f), maxLines = 2)
+                                if (item.id in ocrMatches) {
+                                    Text("Coincidencia OCR", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelSmall)
+                                }
                                 TextButton(onClick = { pendingDelete = item }) { Text("Eliminar") }
                             }
                         }
