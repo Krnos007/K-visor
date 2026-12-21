@@ -139,9 +139,11 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
         ocrMatches = emptySet()
         vaultSearch = ""
         showPinEntry = false
+        needsPinSetup = false
         pin = ""
         pinConfirm = ""
         pinError = ""
+        error = null
     }
 
     fun refresh() {
