@@ -98,8 +98,7 @@ private data class EditorSnapshot(
     val overlayColor: Int,
     val strokes: List<EditorStroke>,
     val effects: List<EditorEffectStroke>,
-    val cloneStrokes: List<EditorCloneStroke>,
-    val replacementRegion: OcrTextRegion?
+    val cloneStrokes: List<EditorCloneStroke>
 )
 
 
@@ -272,7 +271,7 @@ internal fun ImageEditorDialog(
     }
     fun currentSnapshot() = EditorSnapshot(
         rotation, straighten, cropRatio, cropBounds?.let { Rect(it.left, it.top, it.right, it.bottom) }, brightness, contrast, saturation,
-        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), cloneStrokes.toList(), selectedOcrRegion
+        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), cloneStrokes.toList()
     )
     fun applySnapshot(snapshot: EditorSnapshot) {
         rotation = snapshot.rotation
@@ -290,7 +289,6 @@ internal fun ImageEditorDialog(
         strokes = snapshot.strokes
         effects = snapshot.effects
         cloneStrokes = snapshot.cloneStrokes
-        selectedOcrRegion = snapshot.replacementRegion
         activeEffectPoints = emptyList()
         effectMode = null
         cloneMode = false
@@ -451,7 +449,7 @@ internal fun ImageEditorDialog(
     }
 
     // Coalesce rapid slider/drag updates into one undo step after the user pauses.
-    LaunchedEffect(rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) {
+    LaunchedEffect(rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes) {
         delay(350)
         val current = currentSnapshot()
         val previous = lastSnapshot
