@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Camera body -->
+    <path android:fillColor="#101A3A" android:strokeColor="#AAB8E8" android:strokeWidth="2.5"
+        android:pathData="M17,25 Q17,19 24,19 L39,19 L45,13 L65,13 L71,19 L84,19 Q91,19 91,26 L91,65 Q91,72 84,72 L24,72 Q17,72 17,65 Z"/>
+    <!-- Lens rings -->
+    <path android:fillColor="#172B62" android:strokeColor="#526FCE" android:strokeWidth="3"
+        android:pathData="M54,25 A21,21 0,1 0,54 67 A21,21 0,1 0,54 25 Z"/>
+    <path android:fillColor="#07142F" android:strokeColor="#13D8FF" android:strokeWidth="2"
+        android:pathData="M54,32 A14,14 0,1 0,54 60 A14,14 0,1 0,54 32 Z"/>
+    <path android:fillColor="#6C5BFF" android:pathData="M54,37 A9,9 0,1 0,54 55 A9,9 0,1 0,54 37 Z"/>
+    <!-- Scan brackets -->
+    <path android:fillColor="#00000000" android:strokeColor="#20DFFF" android:strokeWidth="3.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M28,34 L28,29 Q28,27 31,27 L36,27 M72,27 L77,27 Q80,27 80,30 L80,35 M28,53 L28,59 Q28,62 31,62 L36,62 M72,62 L77,62 Q80,62 80,59 L80,53"/>
+    <!-- Document -->
+    <path android:fillColor="#F5F7FF" android:strokeColor="#AFC5FF" android:strokeWidth="1"
+        android:pathData="M37,48 L69,48 Q72,48 72,52 L72,87 Q72,90 69,90 L35,90 Q32,90 32,87 L32,54 Z"/>
+    <path android:fillColor="#8196C8" android:pathData="M39,57 L65,57 L65,60 L39,60 Z M39,64 L65,64 L65,67 L39,67 Z"/>
+    <path android:fillColor="#19CFFF" android:pathData="M37,71 L67,71 L67,74 L37,74 Z"/>
+    <!-- Gold Kronos mark -->
+    <path android:fillColor="#F8C52E" android:pathData="M39,79 L44,79 L44,83 L49,79 L55,79 L48,84 L56,89 L50,89 L44,85 L44,89 L39,89 Z"/>
+    <path android:fillColor="#F8C52E" android:pathData="M38,77 L40,73 L42,77 L44,73 L46,77 L48,74 L49,79 L37,79 Z"/>
+</vector>
