@@ -3,6 +3,7 @@ package com.kronosempire.kvisor.ui
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 internal data class CloneStampSample(
     val sourceX: Int,
@@ -33,10 +34,10 @@ internal fun buildCloneStampSamples(
         val sx = (sourceX + tx - first.first).coerceIn(0f, 1f)
         val sy = (sourceY + ty - first.second).coerceIn(0f, 1f)
         val sample = CloneStampSample(
-            (sx * imageWidth).toInt().coerceIn(0, imageWidth - 1),
-            (sy * imageHeight).toInt().coerceIn(0, imageHeight - 1),
-            (tx * imageWidth).toInt().coerceIn(0, imageWidth - 1),
-            (ty * imageHeight).toInt().coerceIn(0, imageHeight - 1)
+            (sx * imageWidth).roundToInt().coerceIn(0, imageWidth - 1),
+            (sy * imageHeight).roundToInt().coerceIn(0, imageHeight - 1),
+            (tx * imageWidth).roundToInt().coerceIn(0, imageWidth - 1),
+            (ty * imageHeight).roundToInt().coerceIn(0, imageHeight - 1)
         )
         if (result.lastOrNull() != sample) result += sample
     }
