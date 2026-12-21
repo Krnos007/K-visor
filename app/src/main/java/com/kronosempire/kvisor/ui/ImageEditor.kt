@@ -1035,9 +1035,15 @@ private fun renderEditedBitmap(
             val lineSpacing = textPaint.textSize * 1.12f
             val naturalHeight = (metrics.descent - metrics.ascent) +
                 (lines.size - 1).coerceAtLeast(0) * lineSpacing
-            val widthScale = if (measuredWidth > 0f) maxWidth / measuredWidth else 1f
-            val heightScale = if (naturalHeight > 0f) maxHeight / naturalHeight else 1f
-            textPaint.textSize *= minOf(1f, widthScale, heightScale).coerceAtLeast(0.05f)
+            val fittedScale = calculateTextFitScale(
+                initialTextSize = textPaint.textSize,
+                maxWidth = maxWidth,
+                maxHeight = maxHeight,
+                measuredWidth = measuredWidth,
+                fontHeight = metrics.descent - metrics.ascent,
+                lineCount = lines.size
+            )
+            textPaint.textSize *= fittedScale
             centerX = (output.width * overlayX).coerceIn(left, right)
             centerY = (output.height * overlayY).coerceIn(top, bottom)
             val halfTextWidth = (lines.maxOfOrNull { textPaint.measureText(it) } ?: 0f) / 2f
