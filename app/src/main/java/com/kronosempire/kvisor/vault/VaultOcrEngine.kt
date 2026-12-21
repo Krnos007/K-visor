@@ -17,6 +17,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -97,8 +99,12 @@ internal class VaultOcrEngine(
     suspend fun search(query: String, itemIds: List<String>): Set<String> = withContext(Dispatchers.IO) {
         val needle = query.trim()
         if (needle.isEmpty()) return@withContext emptySet()
-        itemIds.filterTo(mutableSetOf()) { id ->
-            getCached(id)?.contains(needle, ignoreCase = true) == true
+        val coroutineContext = currentCoroutineContext()
+        buildSet {
+            itemIds.forEach { id ->
+                coroutineContext.ensureActive()
+                if (getCached(id)?.contains(needle, ignoreCase = true) == true) add(id)
+            }
         }
     }
 
