@@ -366,8 +366,7 @@ internal fun ImageEditorDialog(
             if (maxDimension <= 0) return@withContext null
             // BitmapFactory expects a power-of-two sample. Round up so the
             // decoded image never exceeds the editor's 4096 px working bound.
-            var sample = 1
-            while (maxDimension / sample > 4096 && sample <= (1 shl 29)) sample *= 2
+            val sample = calculateEditorSampleSize(maxDimension)
             val decoded = context.contentResolver.openInputStream(source)?.use { input ->
                 BitmapFactory.decodeStream(
                     input,
