@@ -808,7 +808,7 @@ internal fun ImageEditorDialog(
                                 redoHistory.isNotEmpty() && !hasPendingHistoryChange()
                         ) { Text("Rehacer") }
                         Spacer(Modifier.weight(1f))
-                        Text("Historial: ${undoHistory.size}/50", style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Historial: ${(undoHistory.size + if (hasPendingHistoryChange()) 1 else 0).coerceAtMost(50)}/50", style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
