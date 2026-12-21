@@ -978,7 +978,12 @@ private fun renderEditedBitmap(
     replacementRegion: OcrTextRegion?
 ): Bitmap {
     val bounded = cropToBounds(source, cropBounds)
-    val cropped = centerCrop(bounded, cropRatio)
+    val cropped = try {
+        centerCrop(bounded, cropRatio)
+    } catch (failure: Throwable) {
+        if (bounded !== source && !bounded.isRecycled) bounded.recycle()
+        throw failure
+    }
     if (bounded !== source && bounded !== cropped && !bounded.isRecycled) bounded.recycle()
     val matrix = Matrix().apply {
         postRotate(rotation.toFloat())
@@ -1009,8 +1014,8 @@ private fun renderEditedBitmap(
         if (rotated !== source && !rotated.isRecycled) rotated.recycle()
         throw failure
     }
-    val canvas = Canvas(output)
     try {
+        val canvas = Canvas(output)
         canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
         if (rotated !== source && !rotated.isRecycled) rotated.recycle()
         if (replacementRegion != null) reconstructOcrBackground(output, replacementRegion)
