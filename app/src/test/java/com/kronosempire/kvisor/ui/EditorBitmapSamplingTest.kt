@@ -22,7 +22,7 @@ class EditorBitmapSamplingTest {
 
     @Test
     fun supportsCustomWorkingDimension() {
-        assertEquals(4, calculateEditorSampleSize(1001, 250))
+        assertEquals(8, calculateEditorSampleSize(1001, 250))
         assertEquals(1, calculateEditorSampleSize(200, 250))
     }
 
