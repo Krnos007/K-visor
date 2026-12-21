@@ -10,7 +10,7 @@ internal fun calculateEditorSampleSize(
 ): Int {
     if (maxDimension <= 0 || maxWorkingDimension <= 0) return 1
     var sample = 1
-    while (maxDimension.toLong() / sample > maxWorkingDimension.toLong() && sample < (1 shl 30)) {
+    while ((maxDimension.toLong() + sample.toLong() - 1L) / sample > maxWorkingDimension.toLong() && sample < (1 shl 30)) {
         sample *= 2
     }
     return sample
