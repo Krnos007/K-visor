@@ -413,6 +413,18 @@ fun KVisorApp(
     val sortedVisibleImages = remember(visibleImages, sortOption) {
         visibleImages.sortedWith(galleryImageComparator(sortOption))
     }
+    val collectionCounts = remember(images, favoriteUris, trashedUris, duplicateUris, similarUris) {
+        val available = images.filter { it.uri.toString() !in trashedUris }
+        val availableUris = available.mapTo(mutableSetOf()) { it.uri.toString() }
+        mapOf(
+            SmartCollection.ALL to available.size,
+            SmartCollection.FAVORITES to available.count { it.uri.toString() in favoriteUris },
+            SmartCollection.SCREENSHOTS to available.count { it.isScreenshot() },
+            SmartCollection.CAMERA to available.count { it.isCameraPhoto() },
+            SmartCollection.DUPLICATES to duplicateUris.count { it in availableUris },
+            SmartCollection.SIMILAR to similarUris.count { it in availableUris }
+        )
+    }
 
     KVisorTheme(mode = themeMode) {
         Scaffold(
@@ -517,14 +529,7 @@ fun KVisorApp(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SmartCollection.entries.forEach { collection ->
-                            val count = when (collection) {
-                                SmartCollection.ALL -> images.size
-                                SmartCollection.FAVORITES -> images.count { it.uri.toString() in favoriteUris }
-                                SmartCollection.SCREENSHOTS -> images.count { it.isScreenshot() }
-                                SmartCollection.CAMERA -> images.count { it.isCameraPhoto() }
-                                SmartCollection.DUPLICATES -> duplicateUris.size
-                                SmartCollection.SIMILAR -> similarUris.size
-                            }
+                            val count = collectionCounts[collection] ?: 0
                             FilterChip(
                                 selected = selectedSmartCollection == collection && selectedAlbum == null && !showFavoritesOnly,
                                 onClick = {
