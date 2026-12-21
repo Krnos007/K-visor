@@ -31,8 +31,8 @@ internal fun buildCloneStampSamples(
     fun append(x: Float, y: Float) {
         val tx = x.coerceIn(0f, 1f)
         val ty = y.coerceIn(0f, 1f)
-        val sx = (sourceX + tx - first.first).coerceIn(0f, 1f)
-        val sy = (sourceY + ty - first.second).coerceIn(0f, 1f)
+        val sx = (sourceX + (tx - first.first)).coerceIn(0f, 1f)
+        val sy = (sourceY + (ty - first.second)).coerceIn(0f, 1f)
         val sample = CloneStampSample(
             (sx * imageWidth).roundToInt().coerceIn(0, imageWidth - 1),
             (sy * imageHeight).roundToInt().coerceIn(0, imageHeight - 1),
