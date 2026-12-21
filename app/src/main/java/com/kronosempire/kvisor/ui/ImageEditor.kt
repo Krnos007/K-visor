@@ -98,7 +98,8 @@ private data class EditorSnapshot(
     val overlayColor: Int,
     val strokes: List<EditorStroke>,
     val effects: List<EditorEffectStroke>,
-    val cloneStrokes: List<EditorCloneStroke>
+    val cloneStrokes: List<EditorCloneStroke>,
+    val replacementRegion: OcrTextRegion?
 )
 
 
@@ -259,6 +260,7 @@ internal fun ImageEditorDialog(
     var undoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var redoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var lastSnapshot by remember(source) { mutableStateOf<EditorSnapshot?>(null) }
+    var preserveOcrSelectionOnRestore by remember(source) { mutableStateOf(false) }
 
     // Discard only unfinished pointer gestures when switching tools. Committed
     // edits remain in their lists and therefore stay available to undo/redo.
@@ -271,9 +273,14 @@ internal fun ImageEditorDialog(
     }
     fun currentSnapshot() = EditorSnapshot(
         rotation, straighten, cropRatio, cropBounds?.let { Rect(it.left, it.top, it.right, it.bottom) }, brightness, contrast, saturation,
-        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), cloneStrokes.toList()
+        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), cloneStrokes.toList(), selectedOcrRegion
     )
     fun applySnapshot(snapshot: EditorSnapshot) {
+        val geometryChanged = rotation != snapshot.rotation ||
+            straighten != snapshot.straighten ||
+            cropRatio != snapshot.cropRatio ||
+            cropBounds != snapshot.cropBounds
+        preserveOcrSelectionOnRestore = geometryChanged
         rotation = snapshot.rotation
         straighten = snapshot.straighten
         cropRatio = snapshot.cropRatio
@@ -289,6 +296,7 @@ internal fun ImageEditorDialog(
         strokes = snapshot.strokes
         effects = snapshot.effects
         cloneStrokes = snapshot.cloneStrokes
+        selectedOcrRegion = snapshot.replacementRegion
         activeEffectPoints = emptyList()
         effectMode = null
         cloneMode = false
@@ -485,7 +493,7 @@ internal fun ImageEditorDialog(
 
     // Establish the baseline immediately; only subsequent edits are debounced.
     // This keeps the first edit undoable even when the image loads quickly.
-    LaunchedEffect(rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes) {
+    LaunchedEffect(rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) {
         val previous = lastSnapshot
         if (previous == null) {
             lastSnapshot = currentSnapshot()
@@ -503,8 +511,14 @@ internal fun ImageEditorDialog(
     // OCR bounds belong to the exact geometry that was analyzed. Invalidate them
     // when crop/rotation changes so a stale box can never erase or replace the wrong area.
     LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds) {
+        // OCR rectangles are tied to the analyzed geometry. Undo/redo may restore
+        // a matching saved replacement region; ordinary geometry edits may not.
         ocrRegions = emptyList()
-        selectedOcrRegion = null
+        if (preserveOcrSelectionOnRestore) {
+            preserveOcrSelectionOnRestore = false
+        } else {
+            selectedOcrRegion = null
+        }
     }
 
     LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, selectedOcrRegion) {
