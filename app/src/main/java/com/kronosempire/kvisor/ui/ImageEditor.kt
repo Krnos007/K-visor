@@ -255,14 +255,14 @@ internal fun ImageEditorDialog(
     var redoHistory by remember(source) { mutableStateOf<List<EditorSnapshot>>(emptyList()) }
     var lastSnapshot by remember(source) { mutableStateOf<EditorSnapshot?>(null) }
     fun currentSnapshot() = EditorSnapshot(
-        rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation,
+        rotation, straighten, cropRatio, cropBounds?.let(::Rect), brightness, contrast, saturation,
         overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), cloneStrokes.toList(), selectedOcrRegion
     )
     fun applySnapshot(snapshot: EditorSnapshot) {
         rotation = snapshot.rotation
         straighten = snapshot.straighten
         cropRatio = snapshot.cropRatio
-        cropBounds = snapshot.cropBounds
+        cropBounds = snapshot.cropBounds?.let(::Rect)
         brightness = snapshot.brightness
         contrast = snapshot.contrast
         saturation = snapshot.saturation
@@ -455,8 +455,11 @@ internal fun ImageEditorDialog(
         try {
             // Do not interrupt synchronous bitmap work midway. If this effect is
             // superseded, discard the completed bitmap instead of publishing it.
-            nextPreview = withContext(NonCancellable + Dispatchers.Default) {
-                renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
+            withContext(NonCancellable + Dispatchers.Default) {
+                // Assign inside the non-cancellable block. If cancellation is
+                // observed while dispatching back to Main, finally can still
+                // recycle this bitmap instead of losing the returned reference.
+                nextPreview = renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
             }
             if (previewJob?.isActive == true && !editorDisposed.get()) {
                 val previousPreview = preview
