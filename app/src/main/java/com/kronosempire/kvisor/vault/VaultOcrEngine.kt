@@ -93,6 +93,20 @@ internal class VaultOcrEngine(
         return runCatching { decrypt(payload, id) }.getOrNull()
     }
 
+    /** Searches only previously recognized, encrypted OCR entries. */
+    suspend fun search(query: String, itemIds: List<String>): Set<String> = withContext(Dispatchers.IO) {
+        val needle = query.trim()
+        if (needle.isEmpty()) return@withContext emptySet()
+        itemIds.filterTo(mutableSetOf()) { id ->
+            getCached(id)?.contains(needle, ignoreCase = true) == true
+        }
+    }
+
+    @Synchronized
+    fun delete(itemId: String) {
+        db.writableDatabase.delete("vault_ocr", "item_id=?", arrayOf(itemId))
+    }
+
     @Synchronized
     private fun putCached(id: String, text: String) {
         val values = android.content.ContentValues().apply {
