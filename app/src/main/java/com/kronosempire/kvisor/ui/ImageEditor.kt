@@ -360,6 +360,13 @@ internal fun ImageEditorDialog(
         }
     }
 
+    // OCR bounds belong to the exact geometry that was analyzed. Invalidate them
+    // when crop/rotation changes so a stale box can never erase or replace the wrong area.
+    LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds) {
+        ocrRegions = emptyList()
+        selectedOcrRegion = null
+    }
+
     LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, selectedOcrRegion) {
         val bitmap = original ?: return@LaunchedEffect
         val nextPreview = withContext(Dispatchers.Default) {
