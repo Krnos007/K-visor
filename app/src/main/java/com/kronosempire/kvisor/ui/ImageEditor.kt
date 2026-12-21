@@ -468,9 +468,22 @@ internal fun ImageEditorDialog(
             try {
                 if (previewJob?.isActive == true && !editorDisposed.get()) {
                     withContext(NonCancellable + Dispatchers.Default) {
-                        // Assign inside the non-cancellable block. If cancellation
-                        // is observed while dispatching back, finally still owns it.
-                        nextPreview = renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
+                        // The preview is displayed in a small viewport. Render it
+                        // from a bounded source instead of allocating a full-size
+                        // 4096px output for every slider or drawing update.
+                        val previewSize = calculateEditorPreviewSize(bitmap.width, bitmap.height)
+                        val previewSource = if (previewSize.first == bitmap.width && previewSize.second == bitmap.height) {
+                            bitmap
+                        } else {
+                            Bitmap.createScaledBitmap(bitmap, previewSize.first, previewSize.second, true)
+                        }
+                        try {
+                            // Assign inside this block so cancellation cannot orphan
+                            // a completed native bitmap before finally takes ownership.
+                            nextPreview = renderEditedBitmap(previewSource, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, cloneStrokes, selectedOcrRegion)
+                        } finally {
+                            if (previewSource !== bitmap && !previewSource.isRecycled) previewSource.recycle()
+                        }
                     }
                 }
             } finally {
