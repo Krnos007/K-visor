@@ -354,52 +354,72 @@ internal fun ImageEditorDialog(
     LaunchedEffect(source) {
         loading = true
         val loadJob = currentCoroutineContext()[Job]
-        // Decode may execute non-interruptible native bitmap work. Keep its
-        // result inside a non-cancellable owner until it is either published
-        // to this editor or explicitly recycled as stale.
-        withContext(NonCancellable) {
-            val loadedBitmap = withContext(Dispatchers.IO) {            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(source)?.use { input ->
-                BitmapFactory.decodeStream(input, null, bounds)
-            }
-            val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
-            if (maxDimension <= 0) return@withContext null
-            // BitmapFactory expects a power-of-two sample. Round up so the
-            // decoded image never exceeds the editor's 4096 px working bound.
-            val sample = calculateEditorSampleSize(maxDimension)
-            val decoded = context.contentResolver.openInputStream(source)?.use { input ->
-                BitmapFactory.decodeStream(
-                    input,
-                    null,
-                    BitmapFactory.Options().apply { inSampleSize = sample }
-                )
-            } ?: return@withContext null
 
-            try {
-                // Normalize camera orientation before showing or editing pixels.
-                val exif = context.contentResolver.openInputStream(source)?.use { input ->
-                    androidx.exifinterface.media.ExifInterface(input)
+        // Decode may execute non-interruptible native bitmap work. Keep its
+        // result inside a non-cancellable owner until it is published or recycled.
+        withContext(NonCancellable) {
+            val loadedBitmap = withContext(Dispatchers.IO) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(source)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, bounds)
                 }
-                val degrees = exif?.rotationDegrees ?: 0
-                val flipped = exif?.isFlipped ?: false
-                if (degrees == 0 && !flipped) decoded
-                else {
-                    val matrix = Matrix().apply {
-                        if (degrees != 0) postRotate(degrees.toFloat())
-                        if (flipped) postScale(-1f, 1f)
+
+                val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
+                if (maxDimension <= 0) {
+                    null
+                } else {
+                    // BitmapFactory expects a power-of-two sample. Round up so
+                    // the decoded image stays within the 4096 px working bound.
+                    val sample = calculateEditorSampleSize(maxDimension)
+                    val decoded = context.contentResolver.openInputStream(source)?.use { input ->
+                        BitmapFactory.decodeStream(
+                            input,
+                            null,
+                            BitmapFactory.Options().apply { inSampleSize = sample }
+                        )
                     }
-                    Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-                        .also { if (it !== decoded) decoded.recycle() }
+
+                    if (decoded == null) {
+                        null
+                    } else {
+                        try {
+                            // Normalize camera orientation before showing or editing pixels.
+                            val exif = context.contentResolver.openInputStream(source)?.use { input ->
+                                androidx.exifinterface.media.ExifInterface(input)
+                            }
+                            val degrees = exif?.rotationDegrees ?: 0
+                            val flipped = exif?.isFlipped ?: false
+                            if (degrees == 0 && !flipped) {
+                                decoded
+                            } else {
+                                val matrix = Matrix().apply {
+                                    if (degrees != 0) postRotate(degrees.toFloat())
+                                    if (flipped) postScale(-1f, 1f)
+                                }
+                                Bitmap.createBitmap(
+                                    decoded,
+                                    0,
+                                    0,
+                                    decoded.width,
+                                    decoded.height,
+                                    matrix,
+                                    true
+                                ).also { if (it !== decoded) decoded.recycle() }
+                            }
+                        } catch (failure: Throwable) {
+                            if (!decoded.isRecycled) decoded.recycle()
+                            throw failure
+                        }
+                    }
                 }
-            } catch (failure: Throwable) {
-                if (!decoded.isRecycled) decoded.recycle()
-                throw failure
             }
-            }
+
             if (loadJob?.isActive == true && !editorDisposed.get()) {
                 original = loadedBitmap
                 loading = false
-                if (loadedBitmap == null) error = "No se pudo abrir esta imagen para editarla."
+                if (loadedBitmap == null) {
+                    error = "No se pudo abrir esta imagen para editarla."
+                }
             } else {
                 loadedBitmap?.takeIf { !it.isRecycled }?.recycle()
             }
