@@ -347,7 +347,10 @@ internal fun ImageEditorDialog(
             }
             val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
             if (maxDimension <= 0) return@withContext null
-            val sample = (maxDimension / 4096).coerceAtLeast(1)
+            // BitmapFactory expects a power-of-two sample. Round up so the
+            // decoded image never exceeds the editor's 4096 px working bound.
+            var sample = 1
+            while (maxDimension / sample > 4096 && sample <= (1 shl 29)) sample *= 2
             val decoded = context.contentResolver.openInputStream(source)?.use { input ->
                 BitmapFactory.decodeStream(
                     input,
@@ -356,20 +359,25 @@ internal fun ImageEditorDialog(
                 )
             } ?: return@withContext null
 
-            // Normalize camera orientation before showing or editing pixels.
-            val exif = context.contentResolver.openInputStream(source)?.use { input ->
-                androidx.exifinterface.media.ExifInterface(input)
-            }
-            val degrees = exif?.rotationDegrees ?: 0
-            val flipped = exif?.isFlipped ?: false
-            if (degrees == 0 && !flipped) decoded
-            else {
-                val matrix = Matrix().apply {
-                    if (degrees != 0) postRotate(degrees.toFloat())
-                    if (flipped) postScale(-1f, 1f)
+            try {
+                // Normalize camera orientation before showing or editing pixels.
+                val exif = context.contentResolver.openInputStream(source)?.use { input ->
+                    androidx.exifinterface.media.ExifInterface(input)
                 }
-                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-                    .also { if (it !== decoded) decoded.recycle() }
+                val degrees = exif?.rotationDegrees ?: 0
+                val flipped = exif?.isFlipped ?: false
+                if (degrees == 0 && !flipped) decoded
+                else {
+                    val matrix = Matrix().apply {
+                        if (degrees != 0) postRotate(degrees.toFloat())
+                        if (flipped) postScale(-1f, 1f)
+                    }
+                    Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                        .also { if (it !== decoded) decoded.recycle() }
+                }
+            } catch (failure: Throwable) {
+                if (!decoded.isRecycled) decoded.recycle()
+                throw failure
             }
         }
         loading = false
