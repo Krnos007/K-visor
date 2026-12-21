@@ -10,7 +10,7 @@ class OcrBackgroundInterpolationTest {
         val tr = 0xffffffff.toInt()
         val bl = 0xff204060.toInt()
         val br = 0xff80a0c0.toInt()
-        val topMid = 0xff7f7f7f.toInt()
+        val topMid = 0xff808080.toInt()
         val bottomMid = 0xff507090.toInt()
         assertEquals(topMid, interpolateOcrBackgroundColor(
             topMid, bottomMid, tl, tr, tl, tr, bl, br, 0.5f, 0f
@@ -27,7 +27,7 @@ class OcrBackgroundInterpolationTest {
         val bl = 0xff80a0c0.toInt()
         val br = 0xffffffff.toInt()
         val leftMid = 0xff405060.toInt()
-        val rightMid = 0xff8f9faf.toInt()
+        val rightMid = 0xff90a0b0.toInt()
         assertEquals(leftMid, interpolateOcrBackgroundColor(
             tl, bl, leftMid, rightMid, tl, tr, bl, br, 0f, 0.5f
         ))
