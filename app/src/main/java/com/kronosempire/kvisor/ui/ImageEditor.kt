@@ -423,6 +423,9 @@ internal fun ImageEditorDialog(
                                                 cloneSourceMode = false
                                             }
                                         })
+                                    } else if (cloneMode && cloneSource == null) {
+                                        // Do not let an unset clone source fall through to the freehand tool.
+                                        detectTapGestures { }
                                     } else if (cropMode) {
                                         detectDragGestures(
                                             onDragStart = { point -> cropDragBase = cropBounds ?: Rect(0f, 0f, 1f, 1f); activeEraserPoints = listOf(normalized(point)) },
