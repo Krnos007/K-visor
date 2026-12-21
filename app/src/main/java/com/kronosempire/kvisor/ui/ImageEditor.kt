@@ -61,7 +61,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private data class EditorStroke(val points: List<Pair<Float, Float>>, val color: Int, val width: Float)
+private data class EditorStroke(val points: List<Pair<Float, Float>>, val color: Int, val width: Float, val shape: String = "freehand")
 private data class EditorEffectStroke(val points: List<Pair<Float, Float>>, val mode: String, val width: Float)
 
 private data class EditorSnapshot(
@@ -186,6 +186,7 @@ internal fun ImageEditorDialog(
     var overlayY by remember(source) { mutableStateOf(0.5f) }
     var overlayColor by remember(source) { mutableStateOf(android.graphics.Color.WHITE) }
     var drawingMode by remember(source) { mutableStateOf(false) }
+    var shapeMode by remember(source) { mutableStateOf<String?>(null) }
     var eraserMode by remember(source) { mutableStateOf(false) }
     var showOriginalPreview by remember(source) { mutableStateOf(false) }
     var activeEraserPoints by remember(source) { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
@@ -224,6 +225,7 @@ internal fun ImageEditorDialog(
         activeEraserPoints = emptyList()
         cropMode = false
         drawingMode = false
+        shapeMode = null
         eraserMode = false
     }
     var loading by remember(source) { mutableStateOf(true) }
@@ -342,7 +344,7 @@ internal fun ImageEditorDialog(
                         Image(bitmap = displayedBitmap.asImageBitmap(), contentDescription = if (showOriginalPreview) "Imagen original" else "Vista previa de la edición", modifier = Modifier.fillMaxWidth().height(220.dp))
                         Canvas(
                             modifier = Modifier.fillMaxWidth().height(220.dp).then(
-                                if (!showOriginalPreview && !loading && !saving && (drawingMode || cropMode || effectMode != null)) Modifier.pointerInput(drawingMode, eraserMode, cropMode, effectMode, brushColor, brushWidth, cropBounds) {
+                                if (!showOriginalPreview && !loading && !saving && (drawingMode || shapeMode != null || cropMode || effectMode != null)) Modifier.pointerInput(drawingMode, shapeMode, eraserMode, cropMode, effectMode, brushColor, brushWidth, cropBounds) {
                                     val image = preview ?: return@pointerInput
                                     val fitScale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
                                     val fitWidth = image.width * fitScale
@@ -381,7 +383,7 @@ internal fun ImageEditorDialog(
                                                 activeEraserPoints = listOf(normalized(point))
                                                 activeStroke = null
                                             } else {
-                                                activeStroke = EditorStroke(listOf(normalized(point)), brushColor, brushWidth)
+                                                activeStroke = EditorStroke(listOf(normalized(point)), brushColor, brushWidth, shapeMode ?: "freehand")
                                             }
                                         },
                                         onDrag = { change, _ ->
@@ -391,7 +393,10 @@ internal fun ImageEditorDialog(
                                             } else if (eraserMode) {
                                                 activeEraserPoints = activeEraserPoints + normalized(change.position)
                                             } else {
-                                                activeStroke = activeStroke?.let { stroke -> stroke.copy(points = stroke.points + normalized(change.position)) }
+                                                activeStroke = activeStroke?.let { stroke ->
+                                                    val next = normalized(change.position)
+                                                    stroke.copy(points = if (stroke.shape == "freehand") stroke.points + next else listOf(stroke.points.first(), next))
+                                                }
                                             }
                                         },
                                         onDragEnd = {
@@ -450,7 +455,31 @@ internal fun ImageEditorDialog(
                                         stroke.points.zipWithNext().forEach { (start, end) ->
                                             drawLine(androidx.compose.ui.graphics.Color(stroke.color), Offset(offsetX + start.first * fitWidth, offsetY + start.second * fitHeight), Offset(offsetX + end.first * fitWidth, offsetY + end.second * fitHeight), stroke.width * minOf(fitWidth, fitHeight), cap = androidx.compose.ui.graphics.StrokeCap.Round)
                                         }
-                                        if (stroke.points.size == 1) {
+                                        if (stroke.shape != "freehand" && stroke.points.size >= 2) {
+                                            val a = stroke.points.first(); val b = stroke.points.last()
+                                            val left = offsetX + minOf(a.first, b.first) * fitWidth
+                                            val top = offsetY + minOf(a.second, b.second) * fitHeight
+                                            val width = kotlin.math.abs(b.first - a.first) * fitWidth
+                                            val height = kotlin.math.abs(b.second - a.second) * fitHeight
+                                            val color = androidx.compose.ui.graphics.Color(stroke.color)
+                                            val strokeStyle = Stroke(width = stroke.width * minOf(fitWidth, fitHeight))
+                                            when (stroke.shape) {
+                                                "rectangle" -> drawRect(color, Offset(left, top), androidx.compose.ui.geometry.Size(width, height), style = strokeStyle)
+                                                "ellipse" -> drawOval(color, Offset(left, top), androidx.compose.ui.geometry.Size(width, height), style = strokeStyle)
+                                                "highlight" -> drawRect(color.copy(alpha = 0.28f), Offset(left, top), androidx.compose.ui.geometry.Size(width, height))
+                                                "arrow" -> {
+                                                    val start = Offset(offsetX + a.first * fitWidth, offsetY + a.second * fitHeight)
+                                                    val end = Offset(offsetX + b.first * fitWidth, offsetY + b.second * fitHeight)
+                                                    drawLine(color, start, end, strokeStyle.width)
+                                                    val angle = kotlin.math.atan2(end.y - start.y, end.x - start.x)
+                                                    val head = strokeStyle.width * 4f
+                                                    val leftHead = Offset(end.x - head * kotlin.math.cos(angle - 0.5f), end.y - head * kotlin.math.sin(angle - 0.5f))
+                                                    val rightHead = Offset(end.x - head * kotlin.math.cos(angle + 0.5f), end.y - head * kotlin.math.sin(angle + 0.5f))
+                                                    drawLine(color, end, leftHead, strokeStyle.width)
+                                                    drawLine(color, end, rightHead, strokeStyle.width)
+                                                }
+                                            }
+                                        } else if (stroke.points.size == 1) {
                                             val point = stroke.points.first()
                                             drawCircle(androidx.compose.ui.graphics.Color(stroke.color), stroke.width * minOf(fitWidth, fitHeight) / 2f, Offset(offsetX + point.first * fitWidth, offsetY + point.second * fitHeight))
                                         }
@@ -762,7 +791,32 @@ private fun renderEditedBitmap(
             strokeJoin = Paint.Join.ROUND
             strokeWidth = stroke.width * minOf(output.width, output.height)
         }
-        if (points.size == 1) {
+        if (stroke.shape != "freehand" && points.size >= 2) {
+            val a = points.first(); val b = points.last()
+            val left = minOf(a.first, b.first) * output.width
+            val top = minOf(a.second, b.second) * output.height
+            val right = maxOf(a.first, b.first) * output.width
+            val bottom = maxOf(a.second, b.second) * output.height
+            when (stroke.shape) {
+                "rectangle" -> canvas.drawRect(left, top, right, bottom, paint)
+                "ellipse" -> canvas.drawOval(left, top, right, bottom, paint)
+                "highlight" -> canvas.drawRect(left, top, right, bottom, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = stroke.color; alpha = 72; style = Paint.Style.FILL })
+                "arrow" -> {
+                    val sx = a.first * output.width; val sy = a.second * output.height
+                    val ex = b.first * output.width; val ey = b.second * output.height
+                    canvas.drawLine(sx, sy, ex, ey, paint)
+                    val angle = kotlin.math.atan2(ey - sy, ex - sx)
+                    val head = paint.strokeWidth * 4f
+                    val pathHead = android.graphics.Path().apply {
+                        moveTo(ex, ey)
+                        lineTo(ex - head * kotlin.math.cos(angle - 0.5f), ey - head * kotlin.math.sin(angle - 0.5f))
+                        moveTo(ex, ey)
+                        lineTo(ex - head * kotlin.math.cos(angle + 0.5f), ey - head * kotlin.math.sin(angle + 0.5f))
+                    }
+                    canvas.drawPath(pathHead, paint)
+                }
+            }
+        } else if (points.size == 1) {
             val point = points.first()
             canvas.drawCircle(point.first * output.width, point.second * output.height, paint.strokeWidth / 2f, paint)
         } else if (points.isNotEmpty()) canvas.drawPath(path, paint)
