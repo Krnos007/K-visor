@@ -32,6 +32,10 @@ internal class PrivateVaultStore(context: Context) {
     private val directory = File(app.filesDir, "private_vault").apply { mkdirs() }
     private val database = VaultDatabase(app)
 
+    init {
+        recoverInterruptedOperations()
+    }
+
     data class Item(
         val id: String,
         val displayName: String,
@@ -96,6 +100,7 @@ internal class PrivateVaultStore(context: Context) {
     }
 
     /** Caller must close the stream. Plain image bytes exist only while being read. */
+    @Synchronized
     fun openImage(id: String): InputStream {
         requireKnownId(id)
         val file = encryptedFile(id)
@@ -111,7 +116,11 @@ internal class PrivateVaultStore(context: Context) {
                 var failure: IOException? = null
                 try {
                     val buffer = ByteArray(16 * 1024)
-                    while (read(buffer) >= 0) Unit
+                    while (true) {
+                        val count = read(buffer)
+                        if (count < 0) break
+                        if (count == 0 && read() < 0) break
+                    }
                 } catch (readFailure: IOException) {
                     failure = readFailure
                 }
@@ -157,6 +166,42 @@ internal class PrivateVaultStore(context: Context) {
         // whose image has disappeared. It can be safely cleaned on a later pass.
         if (moved) tombstone.delete()
         return true
+    }
+
+    /**
+     * Repairs interrupted imports/deletions after process death. Database rows
+     * decide whether a delete tombstone is restored or discarded; encrypted
+     * payloads without a row are unreachable and can be safely removed.
+     */
+    @Synchronized
+    private fun recoverInterruptedOperations() {
+        val db = database.writableDatabase
+        val knownIds = mutableSetOf<String>()
+        db.query("vault_items", arrayOf("id"), null, null, null, null, null).use { cursor ->
+            while (cursor.moveToNext()) knownIds += cursor.getString(0)
+        }
+
+        directory.listFiles().orEmpty().forEach { file ->
+            val name = file.name
+            when {
+                name.endsWith(".delete.tmp") -> {
+                    val id = name.removeSuffix(".delete.tmp")
+                    if (id.matches(Regex("[0-9a-fA-F-]{36}"))) {
+                        val target = encryptedFile(id)
+                        if (id in knownIds && !target.exists()) {
+                            file.renameTo(target)
+                        } else if (id !in knownIds) {
+                            file.delete()
+                        }
+                    }
+                }
+                name.endsWith(".tmp") -> file.delete()
+                name.endsWith(".kvv") -> {
+                    val id = name.removeSuffix(".kvv")
+                    if (id !in knownIds) file.delete()
+                }
+            }
+        }
     }
 
     private fun requireKnownId(id: String) {
