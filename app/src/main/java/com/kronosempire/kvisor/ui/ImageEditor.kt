@@ -1198,6 +1198,7 @@ private fun saveEditedCopy(
     overlayColor: Int,
     strokes: List<EditorStroke>,
     effects: List<EditorEffectStroke>,
+    cloneStrokes: List<EditorCloneStroke>,
     replacementRegion: OcrTextRegion?
 ): Uri {
     val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, cloneStrokes, replacementRegion)
