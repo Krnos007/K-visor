@@ -54,6 +54,7 @@ import com.kronosempire.kvisor.vault.VaultPinSecurity
 import com.kronosempire.kvisor.vault.VaultOcrEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,11 +84,20 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     var ocrText by remember { mutableStateOf<String?>(null) }
     var recognizedText by remember { mutableStateOf<String?>(null) }
     var ocrBusy by remember { mutableStateOf(false) }
+    var ocrJob by remember { mutableStateOf<Job?>(null) }
     var ocrMatches by remember { mutableStateOf<Set<String>>(emptySet()) }
     val filteredItems = remember(items, vaultSearch, ocrMatches) {
         if (vaultSearch.isBlank()) items else items.filter {
             it.displayName.contains(vaultSearch, ignoreCase = true) || it.id in ocrMatches
         }
+    }
+
+    LaunchedEffect(selected?.id) {
+        ocrJob?.cancel()
+        ocrJob = null
+        ocrBusy = false
+        ocrText = null
+        recognizedText = null
     }
 
     LaunchedEffect(items, vaultSearch, unlocked) {
@@ -166,6 +176,9 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && !pickerInProgress) {
+                ocrJob?.cancel()
+                ocrJob = null
+                ocrBusy = false
                 unlocked = false
                 items = emptyList()
                 selected = null
@@ -352,16 +365,24 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = {
                             ocrBusy = true; ocrText = null; recognizedText = null
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) { runCatching { vaultOcr.recognize(item.id) } }
-                                result.onSuccess { text ->
-                                    recognizedText = text
-                                    ocrText = text ?: "No se encontró texto en esta imagen."
-                                }.onFailure { failure ->
-                                    recognizedText = null
-                                    ocrText = "No se pudo reconocer el texto: " + (failure.message ?: "error")
+                            ocrJob = scope.launch {
+                                try {
+                                    val text = withContext(Dispatchers.IO) { vaultOcr.recognize(item.id) }
+                                    if (selected?.id == item.id && unlocked) {
+                                        recognizedText = text
+                                        ocrText = text ?: "No se encontró texto en esta imagen."
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    if (selected?.id == item.id && unlocked) {
+                                        recognizedText = null
+                                        ocrText = "No se pudo reconocer el texto: " + (failure.message ?: "error")
+                                    }
+                                } finally {
+                                    ocrBusy = false
+                                    ocrJob = null
                                 }
-                                ocrBusy = false
                             }
                         }, enabled = !ocrBusy) { Text("Reconocer texto") }
                         if (ocrBusy) CircularProgressIndicator(modifier = Modifier.height(24.dp))
