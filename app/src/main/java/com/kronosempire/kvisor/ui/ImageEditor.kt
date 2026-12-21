@@ -469,7 +469,12 @@ internal fun ImageEditorDialog(
                                         onDrag = { change, _ ->
                                             change.consume()
                                             if (cloneMode && cloneSource != null) {
-                                                activeClonePoints = activeClonePoints + normalized(change.position)
+                                                if (
+                                                    change.position.x in offsetX..(offsetX + fitWidth) &&
+                                                    change.position.y in offsetY..(offsetY + fitHeight)
+                                                ) {
+                                                    activeClonePoints = activeClonePoints + normalized(change.position)
+                                                }
                                             } else if (effectMode != null) {
                                                 activeEffectPoints = activeEffectPoints + normalized(change.position)
                                             } else if (eraserMode) {
