@@ -1129,19 +1129,6 @@ private fun renderEditedBitmap(
     effects.forEach { effect ->
         if (effect.points.isEmpty()) return@forEach
         val factor = if (effect.mode == "pixelate") 22 else 6
-        val small = Bitmap.createScaledBitmap(
-            output,
-            (output.width / factor).coerceAtLeast(1),
-            (output.height / factor).coerceAtLeast(1),
-            effect.mode == "blur"
-        )
-        try {
-        val maskPath = android.graphics.Path()
-        effect.points.forEachIndexed { index, point ->
-            val x = point.first * output.width
-            val y = point.second * output.height
-            if (index == 0) maskPath.moveTo(x, y) else maskPath.lineTo(x, y)
-        }
         val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
             style = Paint.Style.STROKE
@@ -1157,31 +1144,49 @@ private fun renderEditedBitmap(
             (effect.points.maxOf { it.first } * output.width + halfStroke).coerceAtMost(output.width.toFloat()),
             (effect.points.maxOf { it.second } * output.height + halfStroke).coerceAtMost(output.height.toFloat())
         )
-        val layer = canvas.saveLayer(bounds, null)
-        canvas.drawBitmap(
-            small,
-            null,
-            android.graphics.Rect(0, 0, output.width, output.height),
-            Paint(if (effect.mode == "blur") Paint.FILTER_BITMAP_FLAG else 0)
+        val left = kotlin.math.floor(bounds.left).toInt().coerceIn(0, output.width - 1)
+        val top = kotlin.math.floor(bounds.top).toInt().coerceIn(0, output.height - 1)
+        val right = kotlin.math.ceil(bounds.right).toInt().coerceIn(left + 1, output.width)
+        val bottom = kotlin.math.ceil(bounds.bottom).toInt().coerceIn(top + 1, output.height)
+        // Downsample only the affected patch. Creating a reduced copy of the
+        // entire photograph for a narrow brush stroke wastes memory and CPU.
+        val downsample = Matrix().apply { setScale(1f / factor, 1f / factor) }
+        val small = Bitmap.createBitmap(
+            output, left, top, right - left, bottom - top,
+            downsample, effect.mode == "blur"
         )
-        if (effect.points.size == 1) {
-            val point = effect.points.first()
-            canvas.drawCircle(
-                point.first * output.width,
-                point.second * output.height,
-                halfStroke,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = android.graphics.Color.WHITE
-                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
-                }
+        try {
+            val maskPath = android.graphics.Path()
+            effect.points.forEachIndexed { index, point ->
+                val x = point.first * output.width
+                val y = point.second * output.height
+                if (index == 0) maskPath.moveTo(x, y) else maskPath.lineTo(x, y)
+            }
+            val layer = canvas.saveLayer(bounds, null)
+            canvas.drawBitmap(
+                small,
+                null,
+                android.graphics.Rect(left, top, right, bottom),
+                Paint(if (effect.mode == "blur") Paint.FILTER_BITMAP_FLAG else 0)
             )
-        } else {
-            canvas.drawPath(maskPath, maskPaint)
-        }
-        canvas.restoreToCount(layer)
-        maskPaint.xfermode = null
+            if (effect.points.size == 1) {
+                val point = effect.points.first()
+                canvas.drawCircle(
+                    point.first * output.width,
+                    point.second * output.height,
+                    halfStroke,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.WHITE
+                        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+                    }
+                )
+            } else {
+                canvas.drawPath(maskPath, maskPaint)
+            }
+            canvas.restoreToCount(layer)
+            maskPaint.xfermode = null
         } finally {
-            if (small !== output && !small.isRecycled) small.recycle()
+            if (!small.isRecycled) small.recycle()
         }
     }
     cloneStrokes.forEach { stroke ->
