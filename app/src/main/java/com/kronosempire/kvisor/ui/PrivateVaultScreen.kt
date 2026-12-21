@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.kronosempire.kvisor.vault.PrivateVaultStore
 import com.kronosempire.kvisor.vault.VaultPinSecurity
 import com.kronosempire.kvisor.vault.VaultOcrEngine
@@ -325,6 +327,15 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
         DisposableEffect(stream) {
             onDispose { runCatching { stream?.close() } }
         }
+        val privateImageRequest = remember(item.id, stream) {
+            stream?.let {
+                ImageRequest.Builder(context)
+                    .data(it)
+                    .memoryCachePolicy(CachePolicy.DISABLED)
+                    .diskCachePolicy(CachePolicy.DISABLED)
+                    .build()
+            }
+        }
         AlertDialog(
             onDismissRequest = { selected = null; ocrText = null; recognizedText = null },
             title = { Text(item.displayName) },
@@ -350,8 +361,8 @@ internal fun PrivateVaultScreen(modifier: Modifier = Modifier, onClose: () -> Un
                             ) { Text("Siguiente") }
                         }
                     }
-                    if (stream != null) AsyncImage(
-                        model = stream,
+                    if (privateImageRequest != null) AsyncImage(
+                        model = privateImageRequest,
                         contentDescription = item.displayName,
                         modifier = Modifier
                             .fillMaxWidth()
