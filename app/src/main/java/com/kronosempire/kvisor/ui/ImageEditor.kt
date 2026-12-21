@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
@@ -805,20 +806,32 @@ internal fun ImageEditorDialog(
                 EditorSlider("Contraste", contrast, 0.5f..1.8f, { contrast = it }, !loading && !saving)
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
                 Text("Dibujo libre", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { drawingMode = !drawingMode; shapeMode = null; eraserMode = false; cloneMode = false; cloneSourceMode = false; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (drawingMode && !eraserMode) "Terminar dibujo" else "Dibujar") }
-                    TextButton(onClick = { drawingMode = true; eraserMode = !eraserMode; cloneMode = false; cloneSourceMode = false; activeStroke = null; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (eraserMode) "Salir borrador" else "Borrador") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(
+                        selected = drawingMode && !eraserMode,
+                        onClick = { drawingMode = !drawingMode; shapeMode = null; eraserMode = false; cloneMode = false; cloneSourceMode = false; activeEraserPoints = emptyList() },
+                        enabled = !loading && !saving,
+                        label = { Text(if (drawingMode && !eraserMode) "Dibujando" else "Dibujar") }
+                    )
+                    FilterChip(
+                        selected = eraserMode,
+                        onClick = { drawingMode = true; eraserMode = !eraserMode; cloneMode = false; cloneSourceMode = false; activeStroke = null; activeEraserPoints = emptyList() },
+                        enabled = !loading && !saving,
+                        label = { Text(if (eraserMode) "Borrador activo" else "Borrador") }
+                    )
                 }
                 Text("Formas y anotaciones", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf("arrow" to "Flecha", "rectangle" to "Rectángulo", "ellipse" to "Óvalo", "highlight" to "Resaltar").forEach { (mode, label) ->
-                        TextButton(
+                        FilterChip(
+                            selected = shapeMode == mode,
                             onClick = {
                                 shapeMode = if (shapeMode == mode) null else mode
                                 drawingMode = false; eraserMode = false; cropMode = false; effectMode = null; cloneMode = false; cloneSourceMode = false
                             },
-                            enabled = !loading && !saving
-                        ) { Text(if (shapeMode == mode) "• $label" else label) }
+                            enabled = !loading && !saving,
+                            label = { Text(label) }
+                        )
                     }
                 }
                 if (shapeMode != null) Text("Arrastra sobre la imagen para colocar la forma. Usa el grosor y color seleccionados.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
@@ -836,9 +849,19 @@ internal fun ImageEditorDialog(
                 }
                 if (cloneMode) Text(if (cloneSourceMode) "Toca una zona limpia para tomarla como origen." else if (cloneSource == null) "Selecciona primero un punto de origen." else "Arrastra sobre la zona que deseas reparar. El pincel mantiene el desplazamiento desde el origen.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Ocultar información", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { effectMode = if (effectMode == "pixelate") null else "pixelate"; drawingMode = false; eraserMode = false; cropMode = false; cloneMode = false; cloneSourceMode = false }, enabled = !loading && !saving) { Text(if (effectMode == "pixelate") "Terminar pixelado" else "Pixelar") }
-                    TextButton(onClick = { effectMode = if (effectMode == "blur") null else "blur"; drawingMode = false; eraserMode = false; cropMode = false; cloneMode = false; cloneSourceMode = false }, enabled = !loading && !saving) { Text(if (effectMode == "blur") "Terminar desenfoque" else "Desenfocar") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(
+                        selected = effectMode == "pixelate",
+                        onClick = { effectMode = if (effectMode == "pixelate") null else "pixelate"; drawingMode = false; eraserMode = false; cropMode = false; cloneMode = false; cloneSourceMode = false },
+                        enabled = !loading && !saving,
+                        label = { Text(if (effectMode == "pixelate") "Pixelado activo" else "Pixelar") }
+                    )
+                    FilterChip(
+                        selected = effectMode == "blur",
+                        onClick = { effectMode = if (effectMode == "blur") null else "blur"; drawingMode = false; eraserMode = false; cropMode = false; cloneMode = false; cloneSourceMode = false },
+                        enabled = !loading && !saving,
+                        label = { Text(if (effectMode == "blur") "Desenfoque activo" else "Desenfocar") }
+                    )
                 }
                 if (effectMode != null) Text("Pasa el dedo sobre la zona que deseas ocultar. Ajusta el grosor del pincel arriba.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 Text("Sustitución de texto (OCR)", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
