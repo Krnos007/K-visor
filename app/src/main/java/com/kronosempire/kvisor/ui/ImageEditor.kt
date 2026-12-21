@@ -85,7 +85,8 @@ private data class EditorSnapshot(
     val overlayY: Float,
     val overlayColor: Int,
     val strokes: List<EditorStroke>,
-    val effects: List<EditorEffectStroke>
+    val effects: List<EditorEffectStroke>,
+    val replacementRegion: OcrTextRegion?
 )
 
 
@@ -243,7 +244,7 @@ internal fun ImageEditorDialog(
     var lastSnapshot by remember(source) { mutableStateOf<EditorSnapshot?>(null) }
     fun currentSnapshot() = EditorSnapshot(
         rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation,
-        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList()
+        overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes.toList(), effects.toList(), selectedOcrRegion
     )
     fun applySnapshot(snapshot: EditorSnapshot) {
         rotation = snapshot.rotation
@@ -260,6 +261,7 @@ internal fun ImageEditorDialog(
         overlayColor = snapshot.overlayColor
         strokes = snapshot.strokes
         effects = snapshot.effects
+        selectedOcrRegion = snapshot.replacementRegion
         activeEffectPoints = emptyList()
         effectMode = null
         activeStroke = null
@@ -288,7 +290,7 @@ internal fun ImageEditorDialog(
         error = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects) }
+                runCatching { saveEditedOverOriginal(context, source, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, selectedOcrRegion) }
             }
             saving = false
             result.onSuccess { onSaved(source) }
@@ -358,10 +360,10 @@ internal fun ImageEditorDialog(
         }
     }
 
-    LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects) {
+    LaunchedEffect(original, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, selectedOcrRegion) {
         val bitmap = original ?: return@LaunchedEffect
         val nextPreview = withContext(Dispatchers.Default) {
-            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects)
+            renderEditedBitmap(bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, emptyList(), effects, selectedOcrRegion)
         }
         val previousPreview = preview
         preview = nextPreview
@@ -681,9 +683,11 @@ internal fun ImageEditorDialog(
                         ) { Text("${if (selectedOcrRegion == region) "• " else ""}${index + 1}. ${region.text.take(54)}") }
                     }
                 }
-                selectedOcrRegion?.let { Text("Región seleccionada: ajusta el texto, tamaño, posición y color en los controles siguientes.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall) }
+                selectedOcrRegion?.let {
+                    Text("La región se reconstruye con interpolación de los bordes; funciona mejor sobre fondos lisos o degradados. En texturas complejas puede requerir retoque manual.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { overlayText = "" }, enabled = !loading && !saving) { Text("Eliminar texto original sin reemplazo") }
+                }
                 OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Texto nuevo o corregido") }, placeholder = { Text("Escribe el texto…") }, singleLine = false, maxLines = 3)
-                OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(160) }, modifier = Modifier.fillMaxWidth(), enabled = !loading && !saving, label = { Text("Escribe un texto") }, placeholder = { Text("Añadir texto…") }, singleLine = false, maxLines = 3)
                 EditorSlider("Tamaño del texto", overlayScale, 0.025f..0.16f, { overlayScale = it }, !loading && !saving)
                 EditorSlider("Posición horizontal", overlayX, 0.05f..0.95f, { overlayX = it }, !loading && !saving)
                 EditorSlider("Posición vertical", overlayY, 0.05f..0.95f, { overlayY = it }, !loading && !saving)
@@ -724,7 +728,7 @@ internal fun ImageEditorDialog(
                         error = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects) }
+                                runCatching { saveEditedCopy(context, bitmap, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, selectedOcrRegion) }
                             }
                             saving = false
                             result.onSuccess(onSaved).onFailure { error = it.message ?: "No se pudo guardar la copia." }
@@ -787,6 +791,45 @@ private suspend fun detectOcrRegions(bitmap: Bitmap): List<OcrTextRegion> =
         }
     }
 
+private fun mixChannel(a: Int, b: Int, t: Float): Int =
+    (a + (b - a) * t).toInt().coerceIn(0, 255)
+
+private fun mixColor(a: Int, b: Int, t: Float): Int = android.graphics.Color.argb(
+    mixChannel(android.graphics.Color.alpha(a), android.graphics.Color.alpha(b), t),
+    mixChannel(android.graphics.Color.red(a), android.graphics.Color.red(b), t),
+    mixChannel(android.graphics.Color.green(a), android.graphics.Color.green(b), t),
+    mixChannel(android.graphics.Color.blue(a), android.graphics.Color.blue(b), t)
+)
+
+/** Reconstructs an OCR box by interpolating colors sampled beyond its four edges. */
+private fun reconstructOcrBackground(bitmap: Bitmap, canvas: Canvas, region: OcrTextRegion) {
+    val margin = (minOf(bitmap.width, bitmap.height) * 0.0025f).toInt().coerceAtLeast(2)
+    val left = ((region.left * bitmap.width).toInt() - margin).coerceIn(0, bitmap.width - 1)
+    val top = ((region.top * bitmap.height).toInt() - margin).coerceIn(0, bitmap.height - 1)
+    val right = ((region.right * bitmap.width).toInt() + margin).coerceIn(left + 1, bitmap.width)
+    val bottom = ((region.bottom * bitmap.height).toInt() + margin).coerceIn(top + 1, bitmap.height)
+    val width = right - left
+    val height = bottom - top
+    if (width < 2 || height < 2) return
+    val topColors = IntArray(width) { x -> bitmap.getPixel(left + x, (top - 1).coerceAtLeast(0)) }
+    val bottomColors = IntArray(width) { x -> bitmap.getPixel(left + x, bottom.coerceAtMost(bitmap.height - 1)) }
+    val leftColors = IntArray(height) { y -> bitmap.getPixel((left - 1).coerceAtLeast(0), top + y) }
+    val rightColors = IntArray(height) { y -> bitmap.getPixel(right.coerceAtMost(bitmap.width - 1), top + y) }
+    val pixels = IntArray(width * height)
+    for (y in 0 until height) {
+        val ty = y.toFloat() / (height - 1).coerceAtLeast(1)
+        for (x in 0 until width) {
+            val tx = x.toFloat() / (width - 1).coerceAtLeast(1)
+            val horizontal = mixColor(leftColors[y], rightColors[y], tx)
+            val vertical = mixColor(topColors[x], bottomColors[x], ty)
+            pixels[y * width + x] = mixColor(horizontal, vertical, 0.5f)
+        }
+    }
+    val patch = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    canvas.drawBitmap(patch, left.toFloat(), top.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG))
+    patch.recycle()
+}
+
 private fun cropToBounds(source: Bitmap, bounds: Rect?): Bitmap {
     if (bounds == null) return source
     val left = (bounds.left * source.width).toInt().coerceIn(0, source.width - 1)
@@ -830,7 +873,8 @@ private fun renderEditedBitmap(
     overlayY: Float,
     overlayColor: Int,
     strokes: List<EditorStroke>,
-    effects: List<EditorEffectStroke>
+    effects: List<EditorEffectStroke>,
+    replacementRegion: OcrTextRegion?
 ): Bitmap {
     val bounded = cropToBounds(source, cropBounds)
     val cropped = centerCrop(bounded, cropRatio)
@@ -855,6 +899,7 @@ private fun renderEditedBitmap(
     val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
     canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
+    if (replacementRegion != null) reconstructOcrBackground(output, canvas, replacementRegion)
     effects.forEach { effect ->
         if (effect.points.isEmpty()) return@forEach
         val factor = if (effect.mode == "pixelate") 22 else 6
@@ -964,6 +1009,11 @@ private fun renderEditedBitmap(
             setShadowLayer(textSize * 0.12f, 1f, 2f, android.graphics.Color.BLACK)
         }
         val lines = overlayText.split('\n').take(3)
+        replacementRegion?.let { region ->
+            val maxWidth = ((region.right - region.left) * output.width * 0.94f).coerceAtLeast(12f)
+            val measured = lines.maxOfOrNull { textPaint.measureText(it.take(80)) } ?: 0f
+            if (measured > maxWidth && measured > 0f) textPaint.textSize *= maxWidth / measured
+        }
         val lineHeight = textPaint.textSize * 1.2f
         val firstBaseline = output.height * overlayY - (lines.size - 1) * lineHeight / 2f
         lines.forEachIndexed { index, line ->
@@ -991,9 +1041,10 @@ private fun saveEditedOverOriginal(
     overlayY: Float,
     overlayColor: Int,
     strokes: List<EditorStroke>,
-    effects: List<EditorEffectStroke>
+    effects: List<EditorEffectStroke>,
+    replacementRegion: OcrTextRegion?
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, replacementRegion)
     try {
         // Preserve the exact source bytes before attempting any overwrite.
         OriginalImageBackupStore(context).createBackupIfAbsent(sourceUri)
@@ -1044,9 +1095,10 @@ private fun saveEditedCopy(
     overlayY: Float,
     overlayColor: Int,
     strokes: List<EditorStroke>,
-    effects: List<EditorEffectStroke>
+    effects: List<EditorEffectStroke>,
+    replacementRegion: OcrTextRegion?
 ): Uri {
-    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects)
+    val edited = renderEditedBitmap(source, rotation, straighten, cropRatio, cropBounds, brightness, contrast, saturation, overlayText, overlayScale, overlayX, overlayY, overlayColor, strokes, effects, replacementRegion)
     val name = "K-visor_edit_${System.currentTimeMillis()}.jpg"
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
