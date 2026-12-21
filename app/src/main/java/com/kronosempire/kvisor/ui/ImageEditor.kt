@@ -452,7 +452,7 @@ internal fun ImageEditorDialog(
                                         drawRect(androidx.compose.ui.graphics.Color.White, Offset(offsetX + left * fitWidth, offsetY + top * fitHeight), androidx.compose.ui.geometry.Size((right-left)*fitWidth, (bottom-top)*fitHeight), style = Stroke(width = 2.dp.toPx()))
                                     }
                                     (strokes + listOfNotNull(activeStroke)).forEach { stroke ->
-                                        stroke.points.zipWithNext().forEach { (start, end) ->
+                                        if (stroke.shape == "freehand") stroke.points.zipWithNext().forEach { (start, end) ->
                                             drawLine(androidx.compose.ui.graphics.Color(stroke.color), Offset(offsetX + start.first * fitWidth, offsetY + start.second * fitHeight), Offset(offsetX + end.first * fitWidth, offsetY + end.second * fitHeight), stroke.width * minOf(fitWidth, fitHeight), cap = androidx.compose.ui.graphics.StrokeCap.Round)
                                         }
                                         if (stroke.shape != "freehand" && stroke.points.size >= 2) {
@@ -568,9 +568,22 @@ internal fun ImageEditorDialog(
                 EditorSlider("Saturación", saturation, 0f..2f, { saturation = it }, !loading && !saving)
                 Text("Dibujo libre", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { drawingMode = !drawingMode; eraserMode = false; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (drawingMode && !eraserMode) "Terminar dibujo" else "Dibujar") }
+                    TextButton(onClick = { drawingMode = !drawingMode; shapeMode = null; eraserMode = false; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (drawingMode && !eraserMode) "Terminar dibujo" else "Dibujar") }
                     TextButton(onClick = { drawingMode = true; eraserMode = !eraserMode; activeStroke = null; activeEraserPoints = emptyList() }, enabled = !loading && !saving) { Text(if (eraserMode) "Salir borrador" else "Borrador") }
                 }
+                Text("Formas y anotaciones", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("arrow" to "Flecha", "rectangle" to "Rectángulo", "ellipse" to "Óvalo", "highlight" to "Resaltar").forEach { (mode, label) ->
+                        TextButton(
+                            onClick = {
+                                shapeMode = if (shapeMode == mode) null else mode
+                                drawingMode = false; eraserMode = false; cropMode = false; effectMode = null
+                            },
+                            enabled = !loading && !saving
+                        ) { Text(if (shapeMode == mode) "• $label" else label) }
+                    }
+                }
+                if (shapeMode != null) Text("Arrastra sobre la imagen para colocar la forma. Usa el grosor y color seleccionados.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 EditorSlider("Grosor del trazo", brushWidth, 0.003f..0.04f, { brushWidth = it }, !loading && !saving)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(android.graphics.Color.WHITE, android.graphics.Color.BLACK, android.graphics.Color.YELLOW, android.graphics.Color.RED, android.graphics.Color.CYAN).forEach { color ->
