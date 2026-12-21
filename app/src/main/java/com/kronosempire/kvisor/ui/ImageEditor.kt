@@ -1013,16 +1013,45 @@ private fun renderEditedBitmap(
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
             setShadowLayer(textSize * 0.12f, 1f, 2f, android.graphics.Color.BLACK)
         }
-        val lines = overlayText.split('\n').take(3)
+        val lines = overlayText.split('\n').take(3).map { it.take(80) }
+        var centerX = output.width * overlayX
+        var centerY = output.height * overlayY
         replacementRegion?.let { region ->
-            val maxWidth = ((region.right - region.left) * output.width * 0.94f).coerceAtLeast(12f)
-            val measured = lines.maxOfOrNull { textPaint.measureText(it.take(80)) } ?: 0f
-            if (measured > maxWidth && measured > 0f) textPaint.textSize *= maxWidth / measured
+            val left = region.left * output.width
+            val top = region.top * output.height
+            val right = region.right * output.width
+            val bottom = region.bottom * output.height
+            val maxWidth = ((right - left) * 0.92f).coerceAtLeast(8f)
+            val maxHeight = ((bottom - top) * 0.90f).coerceAtLeast(8f)
+            val measuredWidth = lines.maxOfOrNull { textPaint.measureText(it) } ?: 0f
+            val metrics = textPaint.fontMetrics
+            val lineSpacing = textPaint.textSize * 1.12f
+            val naturalHeight = (metrics.descent - metrics.ascent) +
+                (lines.size - 1).coerceAtLeast(0) * lineSpacing
+            val widthScale = if (measuredWidth > 0f) maxWidth / measuredWidth else 1f
+            val heightScale = if (naturalHeight > 0f) maxHeight / naturalHeight else 1f
+            textPaint.textSize *= minOf(1f, widthScale, heightScale).coerceAtLeast(0.05f)
+            centerX = (output.width * overlayX).coerceIn(left, right)
+            centerY = (output.height * overlayY).coerceIn(top, bottom)
+            val halfTextWidth = (lines.maxOfOrNull { textPaint.measureText(it) } ?: 0f) / 2f
+            centerX = if (right - left > halfTextWidth * 2f) {
+                centerX.coerceIn(left + halfTextWidth, right - halfTextWidth)
+            } else (left + right) / 2f
+            val fittedMetrics = textPaint.fontMetrics
+            val fittedLineHeight = textPaint.textSize * 1.12f
+            val blockHeight = (fittedMetrics.descent - fittedMetrics.ascent) +
+                (lines.size - 1).coerceAtLeast(0) * fittedLineHeight
+            centerY = if (bottom - top > blockHeight) {
+                centerY.coerceIn(top + blockHeight / 2f, bottom - blockHeight / 2f)
+            } else (top + bottom) / 2f
         }
-        val lineHeight = textPaint.textSize * 1.2f
-        val firstBaseline = output.height * overlayY - (lines.size - 1) * lineHeight / 2f
+        val metrics = textPaint.fontMetrics
+        val lineHeight = textPaint.textSize * 1.12f
+        val blockHeight = (metrics.descent - metrics.ascent) +
+            (lines.size - 1).coerceAtLeast(0) * lineHeight
+        val firstBaseline = centerY - blockHeight / 2f - metrics.ascent
         lines.forEachIndexed { index, line ->
-            canvas.drawText(line.take(80), output.width * overlayX, firstBaseline + index * lineHeight, textPaint)
+            canvas.drawText(line, centerX, firstBaseline + index * lineHeight, textPaint)
         }
     }
     if (rotated !== source && !rotated.isRecycled) rotated.recycle()
